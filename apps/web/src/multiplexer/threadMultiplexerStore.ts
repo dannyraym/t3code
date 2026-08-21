@@ -1,7 +1,10 @@
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import {
   createInitialThreadPaneDocument,
+  migrateThreadPaneDocument,
   type ThreadPaneDocument,
+  type ThreadPaneDocumentFailure,
+  type ThreadPaneDocumentV1,
   type ThreadPaneId,
   type ThreadSplitId,
   type ThreadSurfaceDescriptor,
@@ -20,7 +23,11 @@ export interface ThreadMultiplexerStore {
     readonly threadRef: ScopedThreadRef;
     readonly seedSurface: ThreadSurfaceDescriptor | null;
   }) => ThreadPaneDocument;
-  readonly put: (document: ThreadPaneDocument) => void;
+  readonly put: (
+    document: ThreadPaneDocument | ThreadPaneDocumentV1,
+  ) =>
+    | { readonly ok: true; readonly document: ThreadPaneDocument }
+    | { readonly ok: false; readonly failure: ThreadPaneDocumentFailure };
   readonly activateThread: (threadRef: ScopedThreadRef | null) => void;
   readonly selectThreadDocument: (threadRef: ScopedThreadRef) => ThreadPaneDocument | null;
   readonly listProjectDocuments: (
@@ -64,6 +71,7 @@ export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
             _tag: "split",
             id: `split-seed-${suffix}` as ThreadSplitId,
             axis: "x",
+            intent: "right",
             ratio: 0.5,
             first: document.root,
             second: { _tag: "leaf", id: seedPaneId, surfaceId: seedSurface.id },
@@ -75,10 +83,15 @@ export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
       publish({ ...snapshot, documents: { ...snapshot.documents, [key]: document } });
       return document;
     },
-    put: (document) => {
+    put: (input) => {
+      const migrated = migrateThreadPaneDocument(input);
+      if (!migrated.ok) return migrated;
+      const document = migrated.document;
       const key = threadKey(document.threadRef);
-      if (snapshot.documents[key] === document) return;
-      publish({ ...snapshot, documents: { ...snapshot.documents, [key]: document } });
+      if (snapshot.documents[key] !== document) {
+        publish({ ...snapshot, documents: { ...snapshot.documents, [key]: document } });
+      }
+      return { ok: true, document };
     },
     activateThread: (activeThreadRef) =>
       publish(

@@ -1,7 +1,18 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { DesktopEnvironmentBootstrapSchema } from "./ipc.ts";
+import {
+  DESKTOP_THREAD_PANE_COMMANDS,
+  DesktopEnvironmentBootstrapSchema,
+  DesktopThreadPaneCommand,
+} from "./ipc.ts";
+
+describe("DesktopThreadPaneCommand", () => {
+  it("round-trips every renderer and browser-guest command", () => {
+    const decode = Schema.decodeUnknownSync(DesktopThreadPaneCommand);
+    for (const command of DESKTOP_THREAD_PANE_COMMANDS) expect(decode(command)).toBe(command);
+  });
+});
 
 describe("DesktopEnvironmentBootstrapSchema", () => {
   const decode = Schema.decodeUnknownSync(DesktopEnvironmentBootstrapSchema);

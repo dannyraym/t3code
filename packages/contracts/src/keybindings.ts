@@ -34,11 +34,37 @@ export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
 export type ModelPickerJumpKeybindingCommand =
   (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
 
+export const THREAD_PANE_LAYOUT_POLICIES = [
+  "manual",
+  "dwindle",
+  "master-stack",
+  "scrolling-tape",
+  "monocle",
+  "all-horizontal",
+  "all-vertical",
+] as const;
+export type ThreadPaneLayoutPolicy = (typeof THREAD_PANE_LAYOUT_POLICIES)[number];
+export type ThreadPaneSurfaceKind = "terminal" | "browser" | "file";
+export type ThreadPaneSplitIntent = "auto" | "left" | "down" | "up" | "right";
+
 export const THREAD_PANE_KEYBINDING_COMMANDS = [
   "pane.splitTerminal",
   "pane.splitBrowser",
   "pane.splitFile",
+  "pane.split.terminal.left",
+  "pane.split.terminal.down",
+  "pane.split.terminal.up",
+  "pane.split.terminal.right",
+  "pane.split.browser.left",
+  "pane.split.browser.down",
+  "pane.split.browser.up",
+  "pane.split.browser.right",
+  "pane.split.file.left",
+  "pane.split.file.down",
+  "pane.split.file.up",
+  "pane.split.file.right",
   "pane.zoomToggle",
+  "pane.flipSplit",
   "pane.moveLeft",
   "pane.moveDown",
   "pane.moveUp",
@@ -46,6 +72,31 @@ export const THREAD_PANE_KEYBINDING_COMMANDS = [
   "pane.close",
   "pane.resizeGrow",
   "pane.resizeShrink",
+  "pane.swapLeft",
+  "pane.swapDown",
+  "pane.swapUp",
+  "pane.swapRight",
+  "pane.reparentLeft",
+  "pane.reparentDown",
+  "pane.reparentUp",
+  "pane.reparentRight",
+  "pane.resizeLeft",
+  "pane.resizeDown",
+  "pane.resizeUp",
+  "pane.resizeRight",
+  "layout.policy.manual",
+  "layout.policy.dwindle",
+  "layout.policy.master-stack",
+  "layout.policy.scrolling-tape",
+  "layout.policy.monocle",
+  "layout.policy.all-horizontal",
+  "layout.policy.all-vertical",
+  "layout.gap.inner.increase",
+  "layout.gap.inner.decrease",
+  "layout.gap.outer.increase",
+  "layout.gap.outer.decrease",
+  "layout.scroll.left",
+  "layout.scroll.right",
 ] as const;
 export type ThreadPaneKeybindingCommand = (typeof THREAD_PANE_KEYBINDING_COMMANDS)[number];
 

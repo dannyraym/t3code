@@ -9,12 +9,12 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { resolveShortcutCommand } from "~/keybindings";
 import { requestThreadTraversal } from "~/threadTraversalBus";
-import { MAIN_LEFT_LAYOUT_POLICY } from "./mainLeftLayoutPolicy";
 import { createPaneTransitionPresenter } from "./paneTransitionPresenter";
 import { createDeferredFinalizer } from "./deferredFinalizer";
 import { createThreadCommandQueue } from "./threadCommandQueue";
@@ -38,6 +38,8 @@ import {
 import type { ThreadMultiplexerStore } from "./threadMultiplexerStore";
 import { createThreadPresenterRegistry } from "./threadPresenterRegistry";
 import { ThreadSurfaceDeck } from "./ThreadSurfaceDeck";
+import { ThreadPaneSettingsPopover } from "./ThreadPaneSettingsPopover";
+import { createThreadPaneResizeController } from "./threadPaneResizeController";
 import {
   installThreadMultiplexerDiagnostics,
   recordThreadPaneInput,
@@ -69,6 +71,9 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
   const closeSurfaceRef = useRef(props.closeOwnedResource);
   createSurfaceRef.current = props.createSurface;
   closeSurfaceRef.current = props.closeOwnedResource;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef({ widthPx: 1, heightPx: 1 });
+  const [viewport, setViewport] = useState(viewportRef.current);
 
   useEffect(() => {
     if (!props.enabled) return;
@@ -87,6 +92,10 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
   presenterRegistryRef.current ??= createThreadPresenterRegistry();
   const transitionsRef = useRef<ReturnType<typeof createPaneTransitionPresenter> | null>(null);
   transitionsRef.current ??= createPaneTransitionPresenter();
+  const resizeControllerRef = useRef<ReturnType<typeof createThreadPaneResizeController> | null>(
+    null,
+  );
+  resizeControllerRef.current ??= createThreadPaneResizeController();
   const queueRef = useRef<ReturnType<typeof createThreadCommandQueue> | null>(null);
   queueRef.current ??= createThreadCommandQueue();
   const dispatcherRef = useRef<ReturnType<typeof createThreadMultiplexerDispatcher> | null>(null);
@@ -95,7 +104,7 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     queue: queueRef.current,
     presenters: presenterRegistryRef.current,
     transitions: transitionsRef.current,
-    policy: MAIN_LEFT_LAYOUT_POLICY,
+    sceneFor: (activeDocument) => projectThreadPaneScene(activeDocument, viewportRef.current),
     activateRelativeThread: (direction) => {
       requestThreadTraversal(direction);
     },
@@ -110,6 +119,7 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     dispatcher.dispose();
     presenterRegistryRef.current?.dispose();
     transitionsRef.current?.dispose();
+    resizeControllerRef.current?.dispose();
   });
 
   useEffect(() => {
@@ -118,6 +128,27 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     return () => presenterRegistryRef.current?.releaseThread(props.threadRef);
   }, [props.enabled, props.store, props.threadRef]);
   useEffect(() => finalizerRef.current?.setup(), []);
+
+  useEffect(() => {
+    if (!props.enabled || !rootRef.current) return;
+    const update = (widthPx: number, heightPx: number) => {
+      const next = { widthPx: Math.max(1, widthPx), heightPx: Math.max(1, heightPx) };
+      if (
+        next.widthPx === viewportRef.current.widthPx &&
+        next.heightPx === viewportRef.current.heightPx
+      )
+        return;
+      viewportRef.current = next;
+      setViewport(next);
+    };
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) update(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(rootRef.current);
+    const rect = rootRef.current.getBoundingClientRect();
+    update(rect.width, rect.height);
+    return () => observer.disconnect();
+  }, [props.enabled]);
 
   const dispatchRequest = useCallback(
     async (request: ThreadMultiplexerActionRequest, origin: ThreadMultiplexerActionOrigin) => {
@@ -153,7 +184,7 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     const bridge = window.desktopBridge?.threadPanes;
     if (!bridge) return;
     const commands = new Set([
-      ...THREAD_PANE_COMMANDS.map(([command]) => command),
+      ...THREAD_PANE_COMMANDS.map(({ command }) => command),
       "thread.previous",
       "thread.next",
     ]);
@@ -232,23 +263,40 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
   }, [dispatchRequest, props.enabled, props.keybindings]);
 
   if (!props.enabled || !document) return props.agentSurface;
+  const scene = projectThreadPaneScene(document, viewport);
   return (
     <div
+      ref={rootRef}
       className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
       data-thread-multiplexer
       data-thread-revision={document.revision}
     >
       <ThreadSurfaceDeck
         document={document}
-        scene={projectThreadPaneScene(document)}
+        scene={scene}
         presenterRegistry={presenterRegistryRef.current}
         transitions={transitionsRef.current}
+        resizeController={resizeControllerRef.current}
         agentSurface={props.agentSurface}
         renderSurface={props.renderSurface}
         focusSurface={props.focusSurface}
         onActivate={(paneId: ThreadPaneId) =>
           void dispatchRequest({ id: "pane.focus", input: { paneId } }, "pointer")
         }
+        onRatioCommit={(splitId, ratio) =>
+          void dispatchRequest({ id: "pane.ratio-set", input: { splitId, ratio } }, "pointer")
+        }
+        onResizeDirection={(direction) =>
+          void dispatchRequest({ id: "pane.resize-direction", input: { direction } }, "pointer")
+        }
+        onScroll={(deltaPx) =>
+          void dispatchRequest({ id: "layout.scroll", input: { deltaPx } }, "pointer")
+        }
+      />
+      <ThreadPaneSettingsPopover
+        policy={document.layoutPolicy}
+        settings={document.settings}
+        dispatch={dispatchRequest}
       />
     </div>
   );

@@ -1,7 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { MAIN_LEFT_LAYOUT_POLICY } from "./mainLeftLayoutPolicy";
+import { projectThreadPaneScene } from "./threadPaneGeometry";
 import { createPaneTransitionPresenter } from "./paneTransitionPresenter";
 import { createThreadCommandQueue } from "./threadCommandQueue";
 import { makeThreadMultiplexerActionEnvelope } from "./threadMultiplexerAction";
@@ -25,6 +25,8 @@ const terminalSurface = (id: string): ThreadSurfaceDescriptor => ({
   closePolicy: "close-resource",
   resource: { kind: "terminal", threadRef, terminalId: id },
 });
+const sceneFor = (document: Parameters<typeof projectThreadPaneScene>[0]) =>
+  projectThreadPaneScene(document, { widthPx: 1000, heightPx: 800 });
 
 describe("thread presenter registry", () => {
   it("enforces one presenter per resource and releases only the selected thread", () => {
@@ -80,7 +82,7 @@ describe("thread multiplexer dispatcher", () => {
       queue: createThreadCommandQueue(),
       presenters: createThreadPresenterRegistry(),
       transitions: createPaneTransitionPresenter(),
-      policy: MAIN_LEFT_LAYOUT_POLICY,
+      sceneFor,
       activateRelativeThread: (direction) => {
         activations.push(direction);
       },
@@ -125,7 +127,7 @@ describe("thread multiplexer dispatcher", () => {
         },
       },
       transitions: createPaneTransitionPresenter(),
-      policy: MAIN_LEFT_LAYOUT_POLICY,
+      sceneFor,
       activateRelativeThread: () => undefined,
       resources: {
         createSurface: async () => terminalSurface(`term-${++created}`),
@@ -141,8 +143,14 @@ describe("thread multiplexer dispatcher", () => {
         makeThreadMultiplexerActionEnvelope({ threadRef, origin: "keyboard", request }),
       );
 
-    const first = dispatch({ id: "pane.open-surface", input: { kind: "terminal" } });
-    const second = dispatch({ id: "pane.open-surface", input: { kind: "terminal" } });
+    const first = dispatch({
+      id: "pane.open-surface",
+      input: { kind: "terminal", intent: "auto" },
+    });
+    const second = dispatch({
+      id: "pane.open-surface",
+      input: { kind: "terminal", intent: "auto" },
+    });
     expect((await first).ok).toBe(true);
     expect((await second).ok).toBe(true);
     expect(store.selectThreadDocument(threadRef)?.surfaces).toHaveLength(3);
@@ -167,7 +175,7 @@ describe("thread multiplexer dispatcher", () => {
       queue: createThreadCommandQueue(),
       presenters: createThreadPresenterRegistry(),
       transitions: createPaneTransitionPresenter(),
-      policy: MAIN_LEFT_LAYOUT_POLICY,
+      sceneFor,
       activateRelativeThread: () => undefined,
       resources: {
         createSurface: async () => terminalSurface("unused"),

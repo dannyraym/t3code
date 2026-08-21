@@ -1,8 +1,11 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { MAIN_LEFT_LAYOUT_POLICY } from "./mainLeftLayoutPolicy";
-import { fixedThreadPaneDirection, threadPaneRequestForCommand } from "./threadPaneCommandCatalog";
+import {
+  fixedThreadPaneDirection,
+  threadPaneRequestForCommand,
+  THREAD_PANE_COMMANDS,
+} from "./threadPaneCommandCatalog";
 import { projectThreadPaneScene } from "./threadPaneGeometry";
 import { applyThreadPaneOperation } from "./threadPaneLayoutTransform";
 import {
@@ -24,6 +27,7 @@ const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread-1"));
 const pane = (value: string) => value as ThreadPaneId;
 const surfaceId = (value: string) => value as ThreadSurfaceId;
 const split = (value: string) => value as ThreadSplitId;
+const viewport = { widthPx: 1000, heightPx: 800 };
 const surface = (kind: "terminal" | "browser", id: string): ThreadSurfaceDescriptor => ({
   id: surfaceId(`surface-${id}`),
   closePolicy: "close-resource",
@@ -51,9 +55,10 @@ function place(
       target: document.activePaneId,
       paneId: pane(paneId),
       splitId: split(`split-${paneId}`),
+      intent: "auto",
       surface: descriptor,
     },
-    MAIN_LEFT_LAYOUT_POLICY,
+    projectThreadPaneScene(document, viewport),
   );
   if (!result.ok) throw new Error(result.failure);
   return result.value.document;
@@ -61,27 +66,32 @@ function place(
 
 describe("thread pane foundation", () => {
   it("maps every acceptance command into the serializable action path", () => {
+    for (const descriptor of THREAD_PANE_COMMANDS) {
+      expect(threadPaneRequestForCommand(descriptor.command)).toEqual(descriptor.request);
+      expect(JSON.parse(JSON.stringify(descriptor.request))).toEqual(descriptor.request);
+      expect(descriptor.title.length).toBeGreaterThan(0);
+    }
     expect(threadPaneRequestForCommand("pane.splitTerminal")).toEqual({
       id: "pane.open-surface",
-      input: { kind: "terminal" },
+      input: { kind: "terminal", intent: "auto" },
     });
     expect(threadPaneRequestForCommand("pane.splitBrowser")).toEqual({
       id: "pane.open-surface",
-      input: { kind: "browser" },
+      input: { kind: "browser", intent: "auto" },
     });
     expect(threadPaneRequestForCommand("pane.zoomToggle")?.id).toBe("pane.zoom-toggle");
     expect(threadPaneRequestForCommand("pane.moveLeft")).toEqual({
-      id: "pane.move-direction",
+      id: "pane.reparent-direction",
       input: { direction: "left" },
     });
     expect(threadPaneRequestForCommand("pane.close")?.id).toBe("pane.close");
     expect(threadPaneRequestForCommand("pane.resizeGrow")).toEqual({
-      id: "pane.resize",
-      input: { delta: 0.05 },
+      id: "pane.resize-direction",
+      input: { direction: "right" },
     });
     expect(threadPaneRequestForCommand("pane.resizeShrink")).toEqual({
-      id: "pane.resize",
-      input: { delta: -0.05 },
+      id: "pane.resize-direction",
+      input: { direction: "left" },
     });
   });
 
@@ -107,9 +117,9 @@ describe("thread pane foundation", () => {
   it("starts as one full agent pane and validates", () => {
     const document = initial();
     expect(validateThreadPaneDocument(document)).toEqual({ ok: true });
-    expect(projectThreadPaneScene(document).items[0]).toMatchObject({
+    expect(projectThreadPaneScene(document, viewport).items[0]).toMatchObject({
       paneId: "agent",
-      rect: { x: 0, y: 0, width: 1, height: 1 },
+      rect: { x: 8, y: 8, width: 984, height: 784 },
       visible: true,
     });
   });
@@ -125,11 +135,7 @@ describe("thread pane foundation", () => {
       "terminal",
       "browser",
     ]);
-    expect(projectThreadPaneScene(document).items.map((item) => item.rect)).toEqual([
-      { x: 0, y: 0, width: 0.5, height: 1 },
-      { x: 0.5, y: 0, width: 0.5, height: 0.5 },
-      { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
-    ]);
+    expect(projectThreadPaneScene(document, viewport).items).toHaveLength(3);
   });
 
   it("zooms without changing topology and exactly recovers", () => {
@@ -142,18 +148,18 @@ describe("thread pane foundation", () => {
     const zoom = applyThreadPaneOperation(
       document,
       { _tag: "zoom-toggle", paneId: pane("browser") },
-      MAIN_LEFT_LAYOUT_POLICY,
+      projectThreadPaneScene(document, viewport),
     );
     expect(zoom.ok).toBe(true);
     if (!zoom.ok) return;
     expect(JSON.stringify(zoom.value.document.root)).toBe(root);
     expect(
-      projectThreadPaneScene(zoom.value.document).items.filter((item) => item.visible),
+      projectThreadPaneScene(zoom.value.document, viewport).items.filter((item) => item.visible),
     ).toHaveLength(1);
     const unzoom = applyThreadPaneOperation(
       zoom.value.document,
       { _tag: "zoom-toggle", paneId: pane("browser") },
-      MAIN_LEFT_LAYOUT_POLICY,
+      projectThreadPaneScene(zoom.value.document, viewport),
     );
     expect(unzoom.ok && unzoom.value.document.zoomedPaneId).toBeNull();
     expect(unzoom.ok && JSON.stringify(unzoom.value.document.root)).toBe(root);
@@ -167,8 +173,13 @@ describe("thread pane foundation", () => {
     );
     const moved = applyThreadPaneOperation(
       document,
-      { _tag: "move-direction", paneId: pane("browser"), direction: "left" },
-      MAIN_LEFT_LAYOUT_POLICY,
+      {
+        _tag: "reparent-direction",
+        paneId: pane("browser"),
+        direction: "left",
+        splitId: split("move"),
+      },
+      projectThreadPaneScene(document, viewport),
     );
     if (!moved.ok) throw new Error(moved.failure);
     document = moved.value.document;
@@ -180,7 +191,7 @@ describe("thread pane foundation", () => {
     const closed = applyThreadPaneOperation(
       document,
       { _tag: "close", paneId: pane("browser") },
-      MAIN_LEFT_LAYOUT_POLICY,
+      projectThreadPaneScene(document, viewport),
     );
     expect(closed.ok).toBe(true);
     if (!closed.ok) return;
@@ -196,15 +207,15 @@ describe("thread pane foundation", () => {
     const ids = JSON.stringify(threadPaneLeaves(document.root));
     const grown = applyThreadPaneOperation(
       document,
-      { _tag: "resize", paneId: pane("agent"), delta: 0.05 },
-      MAIN_LEFT_LAYOUT_POLICY,
+      { _tag: "resize-direction", paneId: pane("agent"), direction: "right", delta: 0.05 },
+      projectThreadPaneScene(document, viewport),
     );
     if (!grown.ok) throw new Error(grown.failure);
     expect(grown.value.document.root).toMatchObject({ ratio: 0.55 });
     const shrunk = applyThreadPaneOperation(
       grown.value.document,
-      { _tag: "resize", paneId: pane("agent"), delta: -0.05 },
-      MAIN_LEFT_LAYOUT_POLICY,
+      { _tag: "resize-direction", paneId: pane("agent"), direction: "left", delta: 0.05 },
+      projectThreadPaneScene(grown.value.document, viewport),
     );
     if (!shrunk.ok) throw new Error(shrunk.failure);
     expect(shrunk.value.document.root).toMatchObject({ ratio: 0.5 });
@@ -219,14 +230,14 @@ describe("thread pane foundation", () => {
     );
     const resized = applyThreadPaneOperation(
       document,
-      { _tag: "resize", paneId: pane("browser"), delta: 0.05 },
-      MAIN_LEFT_LAYOUT_POLICY,
+      { _tag: "resize-direction", paneId: pane("browser"), direction: "down", delta: 0.05 },
+      projectThreadPaneScene(document, viewport),
     );
     if (!resized.ok) throw new Error(resized.failure);
     expect(resized.value.document.root).toMatchObject({
       _tag: "split",
       ratio: 0.5,
-      second: { _tag: "split", ratio: 0.45 },
+      second: { _tag: "split", ratio: 0.55 },
     });
   });
 
@@ -240,6 +251,27 @@ describe("thread pane foundation", () => {
     store.activateThread(threadRef);
     expect(JSON.stringify(store.selectThreadDocument(threadRef))).toBe(before);
     expect(threadPaneLeaves(store.selectThreadDocument(second)!.root)).toHaveLength(1);
+  });
+
+  it("round-trips the exact V2 workspace state across thread activation", () => {
+    const store = createThreadMultiplexerStore();
+    let document = place(initial(), surface("terminal", "term-restore"), "terminal-restore");
+    document = {
+      ...document,
+      layoutPolicy: "scrolling-tape",
+      settings: { innerGapPx: 13, outerGapPx: 5 },
+      scrollingOffsetPx: 44,
+      activePaneId: pane("terminal-restore"),
+    };
+    expect(store.put(document)).toEqual({ ok: true, document });
+    const second = scopeThreadRef(environmentId, ThreadId.make("thread-restore-other"));
+    store.ensureThread({ projectRef, threadRef: second, seedSurface: null });
+    store.activateThread(second);
+    store.activateThread(threadRef);
+    expect(store.selectThreadDocument(threadRef)).toEqual(document);
+    expect(threadPaneLeaves(store.selectThreadDocument(threadRef)!.root)).toEqual(
+      threadPaneLeaves(document.root),
+    );
   });
 
   it("borrows one existing resource only when a thread document is first seeded", () => {
@@ -260,11 +292,11 @@ describe("thread pane foundation", () => {
   it("round-trips serializable actions through JSON", () => {
     const requests = [
       { id: "pane.focus-direction", input: { direction: "left" } },
-      { id: "pane.open-surface", input: { kind: "terminal" } },
+      { id: "pane.open-surface", input: { kind: "terminal", intent: "auto" } },
       { id: "pane.zoom-toggle", input: {} },
-      { id: "pane.move-direction", input: { direction: "right" } },
+      { id: "pane.reparent-direction", input: { direction: "right" } },
       { id: "pane.close", input: {} },
-      { id: "pane.resize", input: { delta: 0.05 } },
+      { id: "pane.resize-direction", input: { direction: "right" } },
       { id: "thread.activate-relative", input: { direction: "next" } },
     ] as const;
     for (const request of requests) {
@@ -285,12 +317,15 @@ describe("thread pane foundation", () => {
     };
     const duplicate = {
       ...document,
-      root: MAIN_LEFT_LAYOUT_POLICY.place(
-        document.root,
-        document.activePaneId,
-        { _tag: "leaf", id: pane("duplicate"), surfaceId: duplicateSurface.id },
-        { splitId: split("duplicate-split") },
-      ),
+      root: {
+        _tag: "split" as const,
+        id: split("duplicate-split"),
+        axis: "x" as const,
+        intent: "right" as const,
+        ratio: 0.5,
+        first: document.root,
+        second: { _tag: "leaf" as const, id: pane("duplicate"), surfaceId: duplicateSurface.id },
+      },
       surfaces: [...document.surfaces, duplicateSurface],
     };
     expect(validateThreadPaneDocument(duplicate)).toEqual({

@@ -1492,23 +1492,7 @@ function OpenCommandPaletteDialog(props: {
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (threadPaneCommands) {
-    for (const [command, request] of threadPaneCommands.commands) {
-      const title =
-        command === "pane.splitTerminal"
-          ? "Split terminal pane"
-          : command === "pane.splitBrowser"
-            ? "Split browser pane"
-            : command === "pane.splitFile"
-              ? "Split file pane"
-              : command === "pane.zoomToggle"
-                ? "Zoom or unzoom pane"
-                : command === "pane.close"
-                  ? "Close pane"
-                  : command === "pane.resizeGrow"
-                    ? "Grow pane"
-                    : command === "pane.resizeShrink"
-                      ? "Shrink pane"
-                      : `Move pane ${command.slice("pane.move".length).toLowerCase()}`;
+    for (const { command, request, title } of threadPaneCommands.commands) {
       actionItems.push({
         kind: "action",
         value: `action:${command}`,

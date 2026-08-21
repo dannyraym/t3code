@@ -7,6 +7,7 @@ import {
   KeybindingRule,
   ResolvedKeybindingRule,
   ResolvedKeybindingsConfig,
+  THREAD_PANE_KEYBINDING_COMMANDS,
 } from "./keybindings.ts";
 
 const decode = <S extends Schema.Top>(
@@ -113,6 +114,15 @@ it.effect("parses keybinding rules", () =>
       command: "thread.previous",
     });
     assert.strictEqual(parsedThreadPrevious.command, "thread.previous");
+  }),
+);
+
+it.effect("decodes every spatial pane command", () =>
+  Effect.gen(function* () {
+    for (const command of THREAD_PANE_KEYBINDING_COMMANDS) {
+      const parsed = yield* decode(KeybindingRule, { key: "mod+alt+q", command });
+      assert.strictEqual(parsed.command, command);
+    }
   }),
 );
 
