@@ -140,6 +140,11 @@ const DEFAULT_BINDINGS = compile([
   { shortcut: modShortcut("o", { shiftKey: true }), command: "chat.new" },
   { shortcut: modShortcut("n", { shiftKey: true }), command: "chat.newLocal" },
   { shortcut: modShortcut("o"), command: "editor.openFavorite" },
+  { shortcut: modShortcut("t", { altKey: true }), command: "pane.splitTerminal" },
+  {
+    shortcut: modShortcut("z", { altKey: true }),
+    command: "pane.zoomToggle",
+  },
   { shortcut: modShortcut("[", { shiftKey: true }), command: "thread.previous" },
   { shortcut: modShortcut("]", { shiftKey: true }), command: "thread.next" },
   { shortcut: modShortcut("1"), command: "thread.jump.1" },
@@ -536,6 +541,21 @@ describe("chat/editor shortcuts", () => {
     );
   });
 
+  it("matches pane commands without changing the resolver call shape", () => {
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: "t", metaKey: true, altKey: true }), DEFAULT_BINDINGS, {
+        platform: "MacIntel",
+      }),
+      "pane.splitTerminal",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: "z", metaKey: true, altKey: true }), DEFAULT_BINDINGS, {
+        platform: "MacIntel",
+      }),
+      "pane.zoomToggle",
+    );
+  });
+
   it("matches filePicker.toggle shortcut outside terminal focus", () => {
     assert.strictEqual(
       resolveShortcutCommand(event({ key: "p", metaKey: true }), DEFAULT_BINDINGS, {
@@ -726,6 +746,30 @@ describe("resolveShortcutCommand", () => {
         { platform: "MacIntel" },
       ),
       "rightPanel.toggle",
+    );
+  });
+
+  it("matches Option-modified resize symbols using the physical key code on macOS", () => {
+    const keybindings = compile([
+      { shortcut: modShortcut("=", { altKey: true }), command: "pane.resizeGrow" },
+      { shortcut: modShortcut("-", { altKey: true }), command: "pane.resizeShrink" },
+    ]);
+
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "≠", code: "Equal", metaKey: true, altKey: true }),
+        keybindings,
+        { platform: "MacIntel" },
+      ),
+      "pane.resizeGrow",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "–", code: "Minus", metaKey: true, altKey: true }),
+        keybindings,
+        { platform: "MacIntel" },
+      ),
+      "pane.resizeShrink",
     );
   });
 

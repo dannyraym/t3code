@@ -35,7 +35,7 @@ export interface ShortcutMatchContext {
   [key: string]: boolean;
 }
 
-interface ShortcutMatchOptions {
+export interface ShortcutMatchOptions {
   platform?: string;
   context?: Partial<ShortcutMatchContext>;
 }
@@ -52,6 +52,8 @@ const TERMINAL_DELETE_TO_LINE_START = "\u0015";
 const EVENT_CODE_KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
   BracketLeft: ["["],
   BracketRight: ["]"],
+  Equal: ["="],
+  Minus: ["-"],
   Digit0: ["0"],
   Digit1: ["1"],
   Digit2: ["2"],

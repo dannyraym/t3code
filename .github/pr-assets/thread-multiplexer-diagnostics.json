@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-08-21T12:30:38-05:00",
+  "runtime": {
+    "application": "T3 Code (Dev)",
+    "bundleId": "com.t3tools.t3code.dev.t3code",
+    "branch": "codex/keyboard-workspace",
+    "isolatedHome": true
+  },
+  "focusPerformance": {
+    "input": "10 alternating Ctrl+L / Ctrl+H pairs",
+    "origin": "keyboard",
+    "transitionCount": 20,
+    "thresholdMs": 8.33,
+    "maximumMs": 1.1,
+    "p95Ms": 1.0,
+    "meanMs": 0.695,
+    "longTasksDuringMeasurement": 0,
+    "passed": true,
+    "samples": [
+      { "requestId": "thread-pane-12", "direction": "right", "latencyMs": 1.1 },
+      { "requestId": "thread-pane-13", "direction": "left", "latencyMs": 0.9 },
+      { "requestId": "thread-pane-14", "direction": "right", "latencyMs": 0.6 },
+      { "requestId": "thread-pane-15", "direction": "left", "latencyMs": 0.9 },
+      { "requestId": "thread-pane-16", "direction": "right", "latencyMs": 1.0 },
+      { "requestId": "thread-pane-17", "direction": "left", "latencyMs": 0.8 },
+      { "requestId": "thread-pane-18", "direction": "right", "latencyMs": 0.5 },
+      { "requestId": "thread-pane-19", "direction": "left", "latencyMs": 0.7 },
+      { "requestId": "thread-pane-20", "direction": "right", "latencyMs": 0.6 },
+      { "requestId": "thread-pane-21", "direction": "left", "latencyMs": 0.8 },
+      { "requestId": "thread-pane-22", "direction": "right", "latencyMs": 0.6 },
+      { "requestId": "thread-pane-23", "direction": "left", "latencyMs": 0.7 },
+      { "requestId": "thread-pane-24", "direction": "right", "latencyMs": 0.6 },
+      { "requestId": "thread-pane-25", "direction": "left", "latencyMs": 0.5 },
+      { "requestId": "thread-pane-26", "direction": "right", "latencyMs": 0.5 },
+      { "requestId": "thread-pane-27", "direction": "left", "latencyMs": 0.7 },
+      { "requestId": "thread-pane-28", "direction": "right", "latencyMs": 0.7 },
+      { "requestId": "thread-pane-29", "direction": "left", "latencyMs": 0.6 },
+      { "requestId": "thread-pane-30", "direction": "right", "latencyMs": 0.6 },
+      { "requestId": "thread-pane-31", "direction": "left", "latencyMs": 0.5 }
+    ]
+  },
+  "resourceLifetime": {
+    "threadSwitch": "40db6f9f-c61e-4f43-a57b-b0754fb5ac83 -> c7f92cd5-c6ad-4a5f-aa34-fd53869e17a8 -> 40db6f9f-c61e-4f43-a57b-b0754fb5ac83",
+    "maximumConcurrentPresentersPerResource": 1,
+    "strictModeProbeMountsOverlap": false,
+    "resources": [
+      {
+        "kind": "terminal",
+        "surfaceId": "surface-terminal-9d3f3de3e8c977b3d1cce161",
+        "resourceId": "term-3",
+        "resourceKey": "terminal:{\"environmentId\":\"100fc86b-c794-45e4-a90c-5f1a23624881\",\"threadId\":\"40db6f9f-c61e-4f43-a57b-b0754fb5ac83\"}:term-3",
+        "beforeSwitchPresenter": "thread-presenter-14",
+        "afterSwitchPresenter": "thread-presenter-22",
+        "sameResourceAfterReconnect": true
+      },
+      {
+        "kind": "browser",
+        "surfaceId": "surface-browser-97b7adbf95ad91ade9ab4bf1",
+        "resourceId": "tab_1",
+        "resourceKey": "browser:{\"environmentId\":\"100fc86b-c794-45e4-a90c-5f1a23624881\",\"threadId\":\"40db6f9f-c61e-4f43-a57b-b0754fb5ac83\"}:tab_1",
+        "beforeSwitchPresenter": "thread-presenter-12",
+        "afterSwitchPresenter": "thread-presenter-20",
+        "sameResourceAfterReconnect": true,
+        "disposedOnlyByExplicitClose": true
+      }
+    ]
+  },
+  "acceptance": {
+    "stepsPassed": 10,
+    "stepsRequired": 10,
+    "video": "thread-multiplexer-10-step-proof.mp4"
+  }
+}

@@ -1,0 +1,138 @@
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import type { ThreadLayoutPolicy } from "./mainLeftLayoutPolicy";
+import type { PaneTransitionPresenter } from "./paneTransitionPresenter";
+import type { ThreadCommandQueue } from "./threadCommandQueue";
+import type { ThreadPresenterRegistry } from "./threadPresenterRegistry";
+import { applyThreadPaneOperation, type ThreadPaneOperation } from "./threadPaneLayoutTransform";
+import type { ThreadPaneId, ThreadSplitId, ThreadSurfaceDescriptor } from "./threadPaneDocument";
+import type {
+  ThreadMultiplexerActionEnvelope,
+  ThreadMultiplexerActionOutcome,
+} from "./threadMultiplexerAction";
+import type { ThreadMultiplexerStore } from "./threadMultiplexerStore";
+import { recordThreadPaneFocusApplied } from "./threadMultiplexerDiagnostics";
+
+export interface ThreadSurfaceResourceAdapter {
+  readonly createSurface: (input: {
+    readonly projectRef: ScopedProjectRef;
+    readonly threadRef: ScopedThreadRef;
+    readonly kind: "terminal" | "browser" | "file";
+  }) => Promise<ThreadSurfaceDescriptor | null>;
+  readonly closeOwnedResource: (surface: ThreadSurfaceDescriptor) => Promise<void>;
+}
+export interface ThreadMultiplexerDispatcher {
+  readonly dispatch: (
+    envelope: ThreadMultiplexerActionEnvelope,
+  ) => Promise<ThreadMultiplexerActionOutcome>;
+  readonly dispose: () => void;
+}
+export interface ThreadMultiplexerDispatcherDependencies {
+  readonly store: ThreadMultiplexerStore;
+  readonly queue: ThreadCommandQueue;
+  readonly resources: ThreadSurfaceResourceAdapter;
+  readonly presenters: ThreadPresenterRegistry;
+  readonly transitions: PaneTransitionPresenter;
+  readonly policy: ThreadLayoutPolicy;
+  readonly activateRelativeThread: (direction: "previous" | "next") => Promise<void> | void;
+}
+
+let identity = 0;
+const nextId = (kind: "pane" | "split") => `thread-${kind}-${++identity}`;
+
+export function createThreadMultiplexerDispatcher(
+  dependencies: ThreadMultiplexerDispatcherDependencies,
+): ThreadMultiplexerDispatcher {
+  const execute = async (
+    envelope: ThreadMultiplexerActionEnvelope,
+  ): Promise<ThreadMultiplexerActionOutcome> => {
+    const document = dependencies.store.selectThreadDocument(envelope.threadRef);
+    if (
+      !document ||
+      JSON.stringify(dependencies.store.getSnapshot().activeThreadRef) !==
+        JSON.stringify(envelope.threadRef)
+    ) {
+      return { ok: false, requestId: envelope.requestId, failure: "inactive-thread" };
+    }
+    if (envelope.request.id === "thread.activate-relative") {
+      dependencies.presenters.releaseThread(envelope.threadRef);
+      await dependencies.activateRelativeThread(envelope.request.input.direction);
+      return { ok: true, requestId: envelope.requestId, changed: false, activePaneId: null };
+    }
+
+    let operation: ThreadPaneOperation;
+    let createdSurface: ThreadSurfaceDescriptor | null = null;
+    if (envelope.request.id === "pane.open-surface") {
+      const surface = await dependencies.resources.createSurface({
+        projectRef: document.projectRef,
+        threadRef: document.threadRef,
+        kind: envelope.request.input.kind,
+      });
+      if (!surface) return { ok: false, requestId: envelope.requestId, failure: "resource-failed" };
+      createdSurface = surface;
+      operation = {
+        _tag: "place-surface",
+        target: document.activePaneId,
+        paneId: nextId("pane") as ThreadPaneId,
+        splitId: nextId("split") as ThreadSplitId,
+        surface,
+      };
+    } else if (envelope.request.id === "pane.focus") {
+      operation = { _tag: "focus", paneId: envelope.request.input.paneId };
+    } else if (envelope.request.id === "pane.focus-direction") {
+      operation = { _tag: "focus-direction", direction: envelope.request.input.direction };
+    } else if (envelope.request.id === "pane.zoom-toggle") {
+      operation = { _tag: "zoom-toggle", paneId: document.activePaneId };
+    } else if (envelope.request.id === "pane.move-direction") {
+      operation = {
+        _tag: "move-direction",
+        paneId: document.activePaneId,
+        direction: envelope.request.input.direction,
+      };
+    } else if (envelope.request.id === "pane.close") {
+      operation = { _tag: "close", paneId: document.activePaneId };
+    } else {
+      operation = {
+        _tag: "resize",
+        paneId: document.activePaneId,
+        delta: envelope.request.input.delta,
+      };
+    }
+
+    const result = applyThreadPaneOperation(document, operation, dependencies.policy);
+    if (!result.ok) {
+      if (createdSurface?.closePolicy === "close-resource") {
+        await dependencies.resources.closeOwnedResource(createdSurface);
+      }
+      if (result.failure === "blocked")
+        dependencies.transitions.blocked(
+          document.activePaneId,
+          operation._tag === "focus-direction" ? operation.direction : "left",
+        );
+      return {
+        ok: false,
+        requestId: envelope.requestId,
+        failure: result.failure === "invalid-document" ? "invalid-document" : "blocked",
+      };
+    }
+    if (result.value.changed) dependencies.store.put(result.value.document);
+    dependencies.transitions.present(result.value.transition);
+    if (result.value.detachedSurface?.closePolicy === "close-resource") {
+      await dependencies.resources.closeOwnedResource(result.value.detachedSurface);
+    }
+    if (operation._tag === "focus" || operation._tag === "focus-direction") {
+      void dependencies.presenters.focus(result.value.focusPaneId);
+      recordThreadPaneFocusApplied(envelope, result.value.focusPaneId);
+    }
+    return {
+      ok: true,
+      requestId: envelope.requestId,
+      changed: result.value.changed,
+      activePaneId: result.value.focusPaneId,
+    };
+  };
+
+  return {
+    dispatch: (envelope) => dependencies.queue.enqueue(envelope, () => execute(envelope)),
+    dispose: () => dependencies.queue.dispose(),
+  };
+}

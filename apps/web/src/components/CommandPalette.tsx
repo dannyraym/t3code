@@ -39,6 +39,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   LinkIcon,
+  LayoutGridIcon,
   MessageSquareIcon,
   PaletteIcon,
   ServerIcon,
@@ -89,6 +90,7 @@ import {
   resolveProjectPathForDispatch,
 } from "../lib/projectPaths";
 import { onOpenCommandPalette } from "../commandPaletteBus";
+import { useThreadPaneCommandSource } from "../multiplexer/threadPaneCommandSource";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
@@ -564,6 +566,7 @@ function OpenCommandPaletteDialog(props: {
   readonly openOverlayMode: (mode: SearchOverlayMode) => void;
   readonly clearOpenIntent: () => void;
 }) {
+  const threadPaneCommands = useThreadPaneCommandSource();
   const navigate = useNavigate();
   const { clearOpenIntent, openIntent, openOverlayMode, setOpen } = props;
   const [query, setQuery] = useState("");
@@ -1487,6 +1490,36 @@ function OpenCommandPaletteDialog(props: {
   ]);
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+
+  if (threadPaneCommands) {
+    for (const [command, request] of threadPaneCommands.commands) {
+      const title =
+        command === "pane.splitTerminal"
+          ? "Split terminal pane"
+          : command === "pane.splitBrowser"
+            ? "Split browser pane"
+            : command === "pane.splitFile"
+              ? "Split file pane"
+              : command === "pane.zoomToggle"
+                ? "Zoom or unzoom pane"
+                : command === "pane.close"
+                  ? "Close pane"
+                  : command === "pane.resizeGrow"
+                    ? "Grow pane"
+                    : command === "pane.resizeShrink"
+                      ? "Shrink pane"
+                      : `Move pane ${command.slice("pane.move".length).toLowerCase()}`;
+      actionItems.push({
+        kind: "action",
+        value: `action:${command}`,
+        searchTerms: ["multiplexer", "pane", "hyprland", "layout", title],
+        title,
+        icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: command,
+        run: () => threadPaneCommands.dispatchRequest(request, "command-palette"),
+      });
+    }
+  }
 
   if (projects.length > 0) {
     const activeProjectTitle =

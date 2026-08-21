@@ -56,6 +56,7 @@ import {
   createKeybindingsUpdateToastController,
   type KeybindingsUpdateToastController,
 } from "../components/KeybindingsUpdateToast.logic";
+import { ThreadPaneCommandSourceProvider } from "../multiplexer/threadPaneCommandSource";
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -120,11 +121,13 @@ function RootRouteView() {
   }
 
   const appShell = (
-    <CommandPalette>
-      <AppSidebarLayout>
-        <Outlet />
-      </AppSidebarLayout>
-    </CommandPalette>
+    <ThreadPaneCommandSourceProvider>
+      <CommandPalette>
+        <AppSidebarLayout>
+          <Outlet />
+        </AppSidebarLayout>
+      </CommandPalette>
+    </ThreadPaneCommandSourceProvider>
   );
 
   return (

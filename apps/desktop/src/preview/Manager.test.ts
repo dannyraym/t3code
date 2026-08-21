@@ -1,5 +1,10 @@
 import { it as effectIt } from "@effect/vitest";
-import type { DesktopPreviewRecordingFrame } from "@t3tools/contracts";
+import {
+  type DesktopPreviewRecordingFrame,
+  type DesktopThreadPaneShortcutEvent,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -20,6 +25,11 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 import * as PreviewManager from "./Manager.ts";
+
+const workspaceThreadRef = {
+  environmentId: EnvironmentId.make("local"),
+  threadId: ThreadId.make("thread-1"),
+};
 
 describe("fitPictureInPictureContentSize", () => {
   it("preserves the PiP content area across aspect-ratio changes", () => {
@@ -55,6 +65,63 @@ describe("isPreviewRefreshShortcut", () => {
     );
     expect(PreviewManager.isPreviewRefreshShortcut(input({ shift: true }))).toBe(false);
     expect(PreviewManager.isPreviewRefreshShortcut(input({ type: "keyUp" }))).toBe(false);
+  });
+});
+
+describe("matchThreadPaneShortcut", () => {
+  const input = (overrides: Partial<Electron.Input> = {}) =>
+    ({
+      type: "keyDown",
+      key: "h",
+      meta: false,
+      control: true,
+      shift: false,
+      alt: false,
+      ...overrides,
+    }) as Electron.Input;
+  const shortcut = {
+    key: "w",
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: true,
+    modKey: true,
+  };
+
+  it("intercepts exact Ctrl+H/J/K/L while a thread context is active", () => {
+    const context = {
+      threadRef: workspaceThreadRef,
+      bindings: [],
+    };
+    expect(PreviewManager.matchThreadPaneShortcut(input(), context, true)).toBe("pane.focusLeft");
+    expect(PreviewManager.matchThreadPaneShortcut(input({ key: "l" }), context, true)).toBe(
+      "pane.focusRight",
+    );
+    expect(PreviewManager.matchThreadPaneShortcut(input({ alt: true }), context, true)).toBeNull();
+    expect(
+      PreviewManager.matchThreadPaneShortcut(input(), { ...context, threadRef: null }, true),
+    ).toBeNull();
+  });
+
+  it("matches configured pane commands without collapsing Alt into mod+W", () => {
+    const context = {
+      threadRef: workspaceThreadRef,
+      bindings: [{ command: "pane.zoomToggle" as const, shortcut }],
+    };
+    expect(
+      PreviewManager.matchThreadPaneShortcut(
+        input({ key: "w", meta: true, control: false, alt: true }),
+        context,
+        true,
+      ),
+    ).toBe("pane.zoomToggle");
+    expect(
+      PreviewManager.matchThreadPaneShortcut(
+        input({ key: "w", meta: true, control: false, alt: false }),
+        context,
+        true,
+      ),
+    ).toBeNull();
   });
 });
 
@@ -221,6 +288,7 @@ const makeFaviconWebContents = (options?: {
       options?.rasterize ? options.rasterize(scripts[0]?.code ?? "") : TEST_FAVICON,
   );
   const reload = vi.fn();
+  const focus = vi.fn();
   const loadURL = vi.fn(async (url: string) => {
     currentUrl = url;
   });
@@ -238,6 +306,7 @@ const makeFaviconWebContents = (options?: {
     setZoomFactor: vi.fn(),
     setAudioMuted: vi.fn(),
     isCurrentlyAudible: () => false,
+    focus,
     reload,
     reloadIgnoringCache: vi.fn(),
     loadURL,
@@ -262,6 +331,7 @@ const makeFaviconWebContents = (options?: {
   return {
     executeJavaScriptInIsolatedWorld,
     fetch,
+    focus,
     debuggerOff,
     listeners,
     loadURL,
@@ -353,6 +423,65 @@ describe("PreviewManager", () => {
           loading: false,
         });
         expect(fromId).not.toHaveBeenCalled();
+      }),
+    ),
+  );
+
+  effectIt.effect("focuses the live registered browser guest", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const preview = makeFaviconWebContents();
+        fromId.mockReturnValue(preview.webContents);
+        yield* manager.createTab("tab_focus");
+        yield* manager.registerWebview("tab_focus", 42);
+
+        yield* manager.focusTab("tab_focus");
+
+        expect(preview.focus).toHaveBeenCalledOnce();
+      }),
+    ),
+  );
+
+  effectIt.effect("prevents an exact pane direction before notifying the renderer", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const preview = makeFaviconWebContents();
+        fromId.mockReturnValue(preview.webContents);
+        const received: DesktopThreadPaneShortcutEvent[] = [];
+        yield* manager.subscribeThreadPaneShortcuts((event) =>
+          Effect.sync(() => {
+            received.push(event);
+          }),
+        );
+        yield* manager.setThreadPaneContext({
+          threadRef: workspaceThreadRef,
+          bindings: [],
+        });
+        yield* manager.createTab("tab_workspace_shortcut");
+        yield* manager.registerWebview("tab_workspace_shortcut", 42);
+        const preventDefault = vi.fn();
+
+        preview.listeners.get("before-input-event")?.(
+          { preventDefault } as never,
+          {
+            type: "keyDown",
+            key: "j",
+            meta: false,
+            control: true,
+            shift: false,
+            alt: false,
+          } as never,
+        );
+
+        expect(preventDefault).toHaveBeenCalledOnce();
+        yield* settle(() => received.length === 1);
+        expect(received).toEqual([
+          {
+            threadRef: workspaceThreadRef,
+            browserTabId: "tab_workspace_shortcut",
+            command: "pane.focusDown",
+          },
+        ]);
       }),
     ),
   );

@@ -96,6 +96,12 @@ it.effect("parses keybinding rules", () =>
     });
     assert.strictEqual(parsedModelPickerToggle.command, "modelPicker.toggle");
 
+    const parsedPaneZoom = yield* decode(KeybindingRule, {
+      key: "mod+alt+z",
+      command: "pane.zoomToggle",
+    });
+    assert.strictEqual(parsedPaneZoom.command, "pane.zoomToggle");
+
     const parsedModelPickerJump = yield* decode(KeybindingRule, {
       key: "mod+1",
       command: "modelPicker.jump.1",

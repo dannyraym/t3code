@@ -90,7 +90,7 @@ import type {
 import { EnvironmentId } from "./baseSchemas.ts";
 import { AuthAccessTokenResult, AuthSessionState, AuthWebSocketTicketResult } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
-import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+import { ExecutionEnvironmentDescriptor, ScopedThreadRef } from "./environment.ts";
 import type { ClientSettings } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import type {
@@ -101,6 +101,43 @@ import type {
   SourceControlRepositoryInfo,
   SourceControlRepositoryLookupInput,
 } from "./sourceControl.ts";
+import { KeybindingShortcut, THREAD_PANE_KEYBINDING_COMMANDS } from "./keybindings.ts";
+
+export const DESKTOP_THREAD_PANE_COMMANDS = [
+  ...THREAD_PANE_KEYBINDING_COMMANDS,
+  "thread.previous",
+  "thread.next",
+  "pane.focusLeft",
+  "pane.focusDown",
+  "pane.focusUp",
+  "pane.focusRight",
+] as const;
+export const DesktopThreadPaneCommand = Schema.Literals(DESKTOP_THREAD_PANE_COMMANDS);
+export type DesktopThreadPaneCommand = typeof DesktopThreadPaneCommand.Type;
+
+export const DesktopThreadPaneBinding = Schema.Struct({
+  command: DesktopThreadPaneCommand,
+  shortcut: KeybindingShortcut,
+});
+export type DesktopThreadPaneBinding = typeof DesktopThreadPaneBinding.Type;
+
+export const DesktopThreadPaneContextInput = Schema.Struct({
+  threadRef: Schema.NullOr(ScopedThreadRef),
+  bindings: Schema.Array(DesktopThreadPaneBinding),
+});
+export type DesktopThreadPaneContextInput = typeof DesktopThreadPaneContextInput.Type;
+
+export const DesktopThreadPaneShortcutEvent = Schema.Struct({
+  threadRef: ScopedThreadRef,
+  browserTabId: Schema.String,
+  command: DesktopThreadPaneCommand,
+});
+export type DesktopThreadPaneShortcutEvent = typeof DesktopThreadPaneShortcutEvent.Type;
+
+export interface DesktopThreadPaneBridge {
+  readonly setContext: (input: DesktopThreadPaneContextInput) => Promise<void>;
+  readonly onShortcut: (listener: (event: DesktopThreadPaneShortcutEvent) => void) => () => void;
+}
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;
@@ -1143,6 +1180,8 @@ export interface DesktopBridge {
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   installUpdate: () => Promise<DesktopUpdateActionResult>;
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void;
+  /** Desktop-only keyboard bridge for native browser guests in thread panes. */
+  threadPanes?: DesktopThreadPaneBridge;
   /**
    * Desktop-only preview surface. Present iff the renderer is hosted by the
    * Electron desktop build; web builds have `preview === undefined`.
@@ -1154,6 +1193,7 @@ export interface DesktopPreviewBridge {
   createTab: (tabId: string, defaults?: DesktopPreviewTabDefaults) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
   registerWebview: (tabId: string, webContentsId: number) => Promise<void>;
+  focusTab: (tabId: string) => Promise<void>;
   navigate: (tabId: string, url: string) => Promise<void>;
   goBack: (tabId: string) => Promise<void>;
   goForward: (tabId: string) => Promise<void>;

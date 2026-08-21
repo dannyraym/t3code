@@ -34,6 +34,21 @@ export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
 export type ModelPickerJumpKeybindingCommand =
   (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
 
+export const THREAD_PANE_KEYBINDING_COMMANDS = [
+  "pane.splitTerminal",
+  "pane.splitBrowser",
+  "pane.splitFile",
+  "pane.zoomToggle",
+  "pane.moveLeft",
+  "pane.moveDown",
+  "pane.moveUp",
+  "pane.moveRight",
+  "pane.close",
+  "pane.resizeGrow",
+  "pane.resizeShrink",
+] as const;
+export type ThreadPaneKeybindingCommand = (typeof THREAD_PANE_KEYBINDING_COMMANDS)[number];
+
 export const THREAD_KEYBINDING_COMMANDS = [
   "thread.previous",
   "thread.next",
@@ -71,6 +86,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "chat.new",
   "chat.newLocal",
   "editor.openFavorite",
+  ...THREAD_PANE_KEYBINDING_COMMANDS,
   ...MODEL_PICKER_KEYBINDING_COMMANDS,
   ...THREAD_KEYBINDING_COMMANDS,
 ] as const;
