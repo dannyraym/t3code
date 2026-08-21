@@ -1208,7 +1208,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
       terminalLabelsById={terminalLabelsById}
       terminalLaunchLocationsById={terminalLaunchLocationsById}
       keybindings={keybindings}
-      focusHandle={focusHandle}
+      {...(focusHandle ? { focusHandle } : {})}
     />
   );
 });

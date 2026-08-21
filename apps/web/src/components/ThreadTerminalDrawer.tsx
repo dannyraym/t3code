@@ -1556,7 +1556,7 @@ export default function ThreadTerminalDrawer({
                           resizeEpoch={resizeEpoch}
                           drawerHeight={drawerHeight}
                           keybindings={keybindings}
-                          focusHandle={focusHandle}
+                          {...(focusHandle ? { focusHandle } : {})}
                         />
                       </div>
                     </div>
@@ -1586,7 +1586,7 @@ export default function ThreadTerminalDrawer({
                   resizeEpoch={resizeEpoch}
                   drawerHeight={drawerHeight}
                   keybindings={keybindings}
-                  focusHandle={focusHandle}
+                  {...(focusHandle ? { focusHandle } : {})}
                 />
               </div>
             )}
