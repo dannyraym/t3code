@@ -1,7 +1,9 @@
 import { it as effectIt } from "@effect/vitest";
-import type {
-  DesktopPreviewRecordingFrame,
-  DesktopThreadPaneShortcutEvent,
+import {
+  type DesktopPreviewRecordingFrame,
+  type DesktopThreadPaneShortcutEvent,
+  EnvironmentId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Cause from "effect/Cause";
@@ -23,6 +25,11 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 import * as PreviewManager from "./Manager.ts";
+
+const workspaceThreadRef = {
+  environmentId: EnvironmentId.make("local"),
+  threadId: ThreadId.make("thread-1"),
+};
 
 describe("fitPictureInPictureContentSize", () => {
   it("preserves the PiP content area across aspect-ratio changes", () => {
@@ -83,7 +90,7 @@ describe("matchThreadPaneShortcut", () => {
 
   it("intercepts exact Ctrl+H/J/K/L while a thread context is active", () => {
     const context = {
-      threadRef: { environmentId: "local", threadId: "thread-1" },
+      threadRef: workspaceThreadRef,
       bindings: [],
     };
     expect(PreviewManager.matchThreadPaneShortcut(input(), context, true)).toBe("pane.focusLeft");
@@ -98,7 +105,7 @@ describe("matchThreadPaneShortcut", () => {
 
   it("matches configured pane commands without collapsing Alt into mod+W", () => {
     const context = {
-      threadRef: { environmentId: "local", threadId: "thread-1" },
+      threadRef: workspaceThreadRef,
       bindings: [{ command: "pane.zoomToggle" as const, shortcut }],
     };
     expect(
@@ -447,7 +454,7 @@ describe("PreviewManager", () => {
           }),
         );
         yield* manager.setThreadPaneContext({
-          threadRef: { environmentId: "local", threadId: "thread-1" },
+          threadRef: workspaceThreadRef,
           bindings: [],
         });
         yield* manager.createTab("tab_workspace_shortcut");
@@ -470,7 +477,7 @@ describe("PreviewManager", () => {
         yield* settle(() => received.length === 1);
         expect(received).toEqual([
           {
-            threadRef: { environmentId: "local", threadId: "thread-1" },
+            threadRef: workspaceThreadRef,
             browserTabId: "tab_workspace_shortcut",
             command: "pane.focusDown",
           },
