@@ -9,12 +9,12 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { resolveShortcutCommand } from "~/keybindings";
 import { requestThreadTraversal } from "~/threadTraversalBus";
-import { MAIN_LEFT_LAYOUT_POLICY } from "./mainLeftLayoutPolicy";
 import { createPaneTransitionPresenter } from "./paneTransitionPresenter";
 import { createDeferredFinalizer } from "./deferredFinalizer";
 import { createThreadCommandQueue } from "./threadCommandQueue";
@@ -69,6 +69,9 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
   const closeSurfaceRef = useRef(props.closeOwnedResource);
   createSurfaceRef.current = props.createSurface;
   closeSurfaceRef.current = props.closeOwnedResource;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef({ widthPx: 1, heightPx: 1 });
+  const [viewport, setViewport] = useState(viewportRef.current);
 
   useEffect(() => {
     if (!props.enabled) return;
@@ -95,7 +98,7 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     queue: queueRef.current,
     presenters: presenterRegistryRef.current,
     transitions: transitionsRef.current,
-    policy: MAIN_LEFT_LAYOUT_POLICY,
+    sceneFor: (activeDocument) => projectThreadPaneScene(activeDocument, viewportRef.current),
     activateRelativeThread: (direction) => {
       requestThreadTraversal(direction);
     },
@@ -118,6 +121,27 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     return () => presenterRegistryRef.current?.releaseThread(props.threadRef);
   }, [props.enabled, props.store, props.threadRef]);
   useEffect(() => finalizerRef.current?.setup(), []);
+
+  useEffect(() => {
+    if (!props.enabled || !rootRef.current) return;
+    const update = (widthPx: number, heightPx: number) => {
+      const next = { widthPx: Math.max(1, widthPx), heightPx: Math.max(1, heightPx) };
+      if (
+        next.widthPx === viewportRef.current.widthPx &&
+        next.heightPx === viewportRef.current.heightPx
+      )
+        return;
+      viewportRef.current = next;
+      setViewport(next);
+    };
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) update(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(rootRef.current);
+    const rect = rootRef.current.getBoundingClientRect();
+    update(rect.width, rect.height);
+    return () => observer.disconnect();
+  }, [props.enabled]);
 
   const dispatchRequest = useCallback(
     async (request: ThreadMultiplexerActionRequest, origin: ThreadMultiplexerActionOrigin) => {
@@ -232,15 +256,17 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
   }, [dispatchRequest, props.enabled, props.keybindings]);
 
   if (!props.enabled || !document) return props.agentSurface;
+  const scene = projectThreadPaneScene(document, viewport);
   return (
     <div
+      ref={rootRef}
       className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
       data-thread-multiplexer
       data-thread-revision={document.revision}
     >
       <ThreadSurfaceDeck
         document={document}
-        scene={projectThreadPaneScene(document)}
+        scene={scene}
         presenterRegistry={presenterRegistryRef.current}
         transitions={transitionsRef.current}
         agentSurface={props.agentSurface}

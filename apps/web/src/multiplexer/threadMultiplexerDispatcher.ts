@@ -1,10 +1,15 @@
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
-import type { ThreadLayoutPolicy } from "./mainLeftLayoutPolicy";
 import type { PaneTransitionPresenter } from "./paneTransitionPresenter";
 import type { ThreadCommandQueue } from "./threadCommandQueue";
 import type { ThreadPresenterRegistry } from "./threadPresenterRegistry";
 import { applyThreadPaneOperation, type ThreadPaneOperation } from "./threadPaneLayoutTransform";
-import type { ThreadPaneId, ThreadSplitId, ThreadSurfaceDescriptor } from "./threadPaneDocument";
+import type {
+  ThreadPaneDocument,
+  ThreadPaneId,
+  ThreadSplitId,
+  ThreadSurfaceDescriptor,
+} from "./threadPaneDocument";
+import type { ThreadPaneScene } from "./threadPaneGeometry";
 import type {
   ThreadMultiplexerActionEnvelope,
   ThreadMultiplexerActionOutcome,
@@ -32,7 +37,7 @@ export interface ThreadMultiplexerDispatcherDependencies {
   readonly resources: ThreadSurfaceResourceAdapter;
   readonly presenters: ThreadPresenterRegistry;
   readonly transitions: PaneTransitionPresenter;
-  readonly policy: ThreadLayoutPolicy;
+  readonly sceneFor: (document: ThreadPaneDocument) => ThreadPaneScene;
   readonly activateRelativeThread: (direction: "previous" | "next") => Promise<void> | void;
 }
 
@@ -74,6 +79,7 @@ export function createThreadMultiplexerDispatcher(
         target: document.activePaneId,
         paneId: nextId("pane") as ThreadPaneId,
         splitId: nextId("split") as ThreadSplitId,
+        intent: envelope.request.input.intent,
         surface,
       };
     } else if (envelope.request.id === "pane.focus") {
@@ -82,23 +88,60 @@ export function createThreadMultiplexerDispatcher(
       operation = { _tag: "focus-direction", direction: envelope.request.input.direction };
     } else if (envelope.request.id === "pane.zoom-toggle") {
       operation = { _tag: "zoom-toggle", paneId: document.activePaneId };
-    } else if (envelope.request.id === "pane.move-direction") {
+    } else if (envelope.request.id === "pane.swap-direction") {
       operation = {
-        _tag: "move-direction",
+        _tag: "swap-direction",
         paneId: document.activePaneId,
         direction: envelope.request.input.direction,
       };
+    } else if (envelope.request.id === "pane.reparent-direction") {
+      operation = {
+        _tag: "reparent-direction",
+        paneId: document.activePaneId,
+        direction: envelope.request.input.direction,
+        splitId: nextId("split") as ThreadSplitId,
+      };
+    } else if (envelope.request.id === "pane.flip-split") {
+      operation = { _tag: "flip-active-split", paneId: document.activePaneId };
     } else if (envelope.request.id === "pane.close") {
       operation = { _tag: "close", paneId: document.activePaneId };
-    } else {
+    } else if (envelope.request.id === "pane.resize-direction") {
       operation = {
-        _tag: "resize",
+        _tag: "resize-direction",
         paneId: document.activePaneId,
+        direction: envelope.request.input.direction,
         delta: envelope.request.input.delta,
       };
+    } else if (envelope.request.id === "pane.set-ratio") {
+      operation = {
+        _tag: "set-ratio",
+        splitId: envelope.request.input.splitId as ThreadSplitId,
+        ratio: envelope.request.input.ratio,
+      };
+    } else if (envelope.request.id === "layout.set-policy") {
+      operation = { _tag: "set-policy", policy: envelope.request.input.policy };
+    } else if (envelope.request.id === "layout.adjust-gap") {
+      const { gap, deltaPx } = envelope.request.input;
+      operation = {
+        _tag: "set-gaps",
+        settings: {
+          innerGapPx:
+            gap === "inner"
+              ? Math.max(0, document.settings.innerGapPx + deltaPx)
+              : document.settings.innerGapPx,
+          outerGapPx:
+            gap === "outer"
+              ? Math.max(0, document.settings.outerGapPx + deltaPx)
+              : document.settings.outerGapPx,
+        },
+      };
+    } else if (envelope.request.id === "layout.scroll") {
+      operation = { _tag: "scroll-tape", deltaPx: envelope.request.input.deltaPx };
+    } else {
+      return { ok: false, requestId: envelope.requestId, failure: "stale-command" };
     }
 
-    const result = applyThreadPaneOperation(document, operation, dependencies.policy);
+    const result = applyThreadPaneOperation(document, operation, dependencies.sceneFor(document));
     if (!result.ok) {
       if (createdSurface?.closePolicy === "close-resource") {
         await dependencies.resources.closeOwnedResource(createdSurface);

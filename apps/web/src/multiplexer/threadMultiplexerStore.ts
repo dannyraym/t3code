@@ -1,7 +1,9 @@
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import {
   createInitialThreadPaneDocument,
+  migrateThreadPaneDocument,
   type ThreadPaneDocument,
+  type ThreadPaneDocumentV1,
   type ThreadPaneId,
   type ThreadSplitId,
   type ThreadSurfaceDescriptor,
@@ -20,7 +22,7 @@ export interface ThreadMultiplexerStore {
     readonly threadRef: ScopedThreadRef;
     readonly seedSurface: ThreadSurfaceDescriptor | null;
   }) => ThreadPaneDocument;
-  readonly put: (document: ThreadPaneDocument) => void;
+  readonly put: (document: ThreadPaneDocument | ThreadPaneDocumentV1) => void;
   readonly activateThread: (threadRef: ScopedThreadRef | null) => void;
   readonly selectThreadDocument: (threadRef: ScopedThreadRef) => ThreadPaneDocument | null;
   readonly listProjectDocuments: (
@@ -64,6 +66,7 @@ export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
             _tag: "split",
             id: `split-seed-${suffix}` as ThreadSplitId,
             axis: "x",
+            intent: "right",
             ratio: 0.5,
             first: document.root,
             second: { _tag: "leaf", id: seedPaneId, surfaceId: seedSurface.id },
@@ -75,7 +78,10 @@ export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
       publish({ ...snapshot, documents: { ...snapshot.documents, [key]: document } });
       return document;
     },
-    put: (document) => {
+    put: (input) => {
+      const migrated = migrateThreadPaneDocument(input);
+      if (!migrated.ok) throw new Error(`Invalid thread pane document: ${migrated.failure}`);
+      const document = migrated.document;
       const key = threadKey(document.threadRef);
       if (snapshot.documents[key] === document) return;
       publish({ ...snapshot, documents: { ...snapshot.documents, [key]: document } });
