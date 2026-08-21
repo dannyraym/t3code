@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Native proof verification runs against host-produced media and diagnostics.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
-import * as NodeFs from "node:fs/promises";
-import * as NodeOs from "node:os";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
@@ -38,12 +38,12 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 async function findRecording(outputDirectory: string): Promise<string> {
   const configured = process.env.T3CODE_NATIVE_PROOF_RECORDING;
   if (configured) return NodePath.resolve(configured);
-  const entries = await NodeFs.readdir(outputDirectory, { withFileTypes: true });
+  const entries = await NodeFSP.readdir(outputDirectory, { withFileTypes: true });
   const movies = entries
     .filter((entry) => entry.isFile() && /\.(mov|mp4)$/i.test(entry.name))
     .map((entry) => NodePath.join(outputDirectory, entry.name));
   const ranked = await Promise.all(
-    movies.map(async (path) => ({ path, mtime: (await NodeFs.stat(path)).mtimeMs })),
+    movies.map(async (path) => ({ path, mtime: (await NodeFSP.stat(path)).mtimeMs })),
   );
   ranked.sort((left, right) => right.mtime - left.mtime);
   if (!ranked[0]) throw new Error(`No native recording found in ${outputDirectory}`);
@@ -67,7 +67,7 @@ async function verifyChangingFrames(
   if (!Number.isFinite(durationMs) || durationMs < minimumChangingFrameMs) {
     throw new Error(`Recording is only ${durationMs}ms; expected ${minimumChangingFrameMs}ms`);
   }
-  const framesDirectory = await NodeFs.mkdtemp(NodePath.join(NodeOs.tmpdir(), "t3code-proof-"));
+  const framesDirectory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3code-proof-"));
   await execFile("ffmpeg", [
     "-v",
     "error",
@@ -77,17 +77,17 @@ async function verifyChangingFrames(
     "fps=1,scale=320:-1",
     NodePath.join(framesDirectory, "frame-%04d.png"),
   ]);
-  const frames = (await NodeFs.readdir(framesDirectory)).filter((name) => name.endsWith(".png"));
+  const frames = (await NodeFSP.readdir(framesDirectory)).filter((name) => name.endsWith(".png"));
   const hashes = new Set(
     await Promise.all(
       frames.map(async (name) =>
         NodeCrypto.createHash("sha256")
-          .update(await NodeFs.readFile(NodePath.join(framesDirectory, name)))
+          .update(await NodeFSP.readFile(NodePath.join(framesDirectory, name)))
           .digest("hex"),
       ),
     ),
   );
-  await NodeFs.rm(framesDirectory, { recursive: true });
+  await NodeFSP.rm(framesDirectory, { recursive: true });
   if (hashes.size < 2) throw new Error("Recording frames do not change");
   return { durationMs, distinctFrames: hashes.size };
 }
@@ -125,11 +125,11 @@ export async function runThreadMultiplexerNativeProof(
     { name: `distinct decoded frames (${media.distinctFrames})`, passed: true },
   ];
   if (input.phase === "recording-preflight") {
-    await NodeFs.writeFile(diagnosticsPath, JSON.stringify({ phase: input.phase }, null, 2));
+    await NodeFSP.writeFile(diagnosticsPath, JSON.stringify({ phase: input.phase }, null, 2));
     return { recordingPath, diagnosticsPath, steps };
   }
   const snapshot = JSON.parse(
-    await NodeFs.readFile(diagnosticsPath, "utf8"),
+    await NodeFSP.readFile(diagnosticsPath, "utf8"),
   ) as DiagnosticsSnapshot;
   const commandLatency = Math.max(
     0,

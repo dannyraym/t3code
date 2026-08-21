@@ -82,11 +82,6 @@ export type ThreadPaneOperationResult =
         | "invalid-document";
     };
 
-const contains = (node: ThreadPaneNode, paneId: ThreadPaneId): boolean =>
-  node._tag === "leaf"
-    ? node.id === paneId
-    : contains(node.first, paneId) || contains(node.second, paneId);
-
 const replaceNode = (
   node: ThreadPaneNode,
   id: ThreadPaneId | ThreadSplitId,
@@ -292,7 +287,7 @@ export function applyThreadPaneOperation(
       const path = pathToPane(document.root, operation.paneId);
       if (!path) return { ok: false, failure: "pane-not-found" };
       const axis = operation.direction === "left" || operation.direction === "right" ? "x" : "y";
-      const split = [...path].reverse().find((entry) => entry.axis === axis);
+      const split = path.toReversed().find((entry) => entry.axis === axis);
       if (!split) return { ok: false, failure: "blocked" };
       const sign = operation.direction === "right" || operation.direction === "down" ? 1 : -1;
       const ratio = Math.max(0.15, Math.min(0.85, split.ratio + Math.abs(operation.delta) * sign));
