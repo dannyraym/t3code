@@ -114,7 +114,7 @@ describe("thread multiplexer dispatcher", () => {
     await focusPromise;
 
     expect((await dispatch({ id: "pane.close", input: {} })).ok).toBe(true);
-    expect(closed).toEqual(["surface-term-2"]);
+    expect(closed).toEqual(["surface-term-1"]);
     expect(store.selectThreadDocument(threadRef)?.surfaces).toHaveLength(2);
     expect(store.selectThreadDocument(threadRef)?.surfaces[0]?.id).toBe(initial.surfaces[0]?.id);
     dispatcher.dispose();

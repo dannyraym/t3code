@@ -1,4 +1,3 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import {
   createInitialThreadPaneDocument,
@@ -32,6 +31,7 @@ export interface ThreadMultiplexerStore {
 }
 
 const refKey = (ref: ScopedProjectRef) => JSON.stringify(ref);
+const threadKey = (ref: ScopedThreadRef) => JSON.stringify(ref);
 const safeId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, "-");
 
 export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
@@ -46,7 +46,7 @@ export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
     getSnapshot: () => snapshot,
     subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
     ensureThread: ({ projectRef, threadRef, seedSurface }) => {
-      const key = scopedThreadKey(threadRef);
+      const key = threadKey(threadRef);
       const existing = snapshot.documents[key];
       if (existing) return existing;
       const suffix = safeId(key);
@@ -76,7 +76,7 @@ export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
       return document;
     },
     put: (document) => {
-      const key = scopedThreadKey(document.threadRef);
+      const key = threadKey(document.threadRef);
       if (snapshot.documents[key] === document) return;
       publish({ ...snapshot, documents: { ...snapshot.documents, [key]: document } });
     },
@@ -84,13 +84,13 @@ export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
       publish(
         snapshot.activeThreadRef === activeThreadRef ? snapshot : { ...snapshot, activeThreadRef },
       ),
-    selectThreadDocument: (threadRef) => snapshot.documents[scopedThreadKey(threadRef)] ?? null,
+    selectThreadDocument: (threadRef) => snapshot.documents[threadKey(threadRef)] ?? null,
     listProjectDocuments: (projectRef) =>
       Object.values(snapshot.documents).filter(
         (document) => refKey(document.projectRef) === refKey(projectRef),
       ),
     removeThread: (threadRef) => {
-      const key = scopedThreadKey(threadRef);
+      const key = threadKey(threadRef);
       if (!snapshot.documents[key]) return;
       const { [key]: _removed, ...documents } = snapshot.documents;
       publish({ ...snapshot, documents });
