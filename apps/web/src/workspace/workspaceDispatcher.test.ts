@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createWorkspaceDispatcher } from "./workspaceDispatcher";
+import { createWorkspaceDispatcher, WORKSPACE_BLOCKED_FEEDBACK_MS } from "./workspaceDispatcher";
 import { createWorkspaceFocusRegistry } from "./workspaceFocusRegistry";
 import { createWorkspaceStore } from "./workspaceStore";
 import type { WorkspacePaneId, WorkspaceSurfaceId } from "./workspaceTopology";
@@ -46,6 +46,7 @@ describe("workspace dispatcher", () => {
   });
 
   it("reports a blocked direction with one bounded state update", () => {
+    vi.useFakeTimers();
     const { store, dispatcher } = createHarness();
     let updates = 0;
     store.subscribe(() => updates++);
@@ -59,5 +60,10 @@ describe("workspace dispatcher", () => {
     });
     expect(store.getSnapshot().blockedDirection).toBe("left");
     expect(updates).toBe(1);
+    vi.advanceTimersByTime(WORKSPACE_BLOCKED_FEEDBACK_MS);
+    expect(store.getSnapshot().blockedDirection).toBeNull();
+    expect(updates).toBe(2);
+    dispatcher.destroy();
+    vi.useRealTimers();
   });
 });

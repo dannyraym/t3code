@@ -63,7 +63,12 @@ const WorkspacePane = memo(function WorkspacePane({
       focusRegistry.register(paneId, {
         focus: () => {
           const root = rootRef.current;
-          if (root) return focusSurface(surface, lastFocusedRef.current ?? root);
+          if (!root) return;
+          const lastFocused = lastFocusedRef.current;
+          return focusSurface(
+            surface,
+            lastFocused?.isConnected && root.contains(lastFocused) ? lastFocused : root,
+          );
         },
       }),
     [focusRegistry, focusSurface, paneId, surface],

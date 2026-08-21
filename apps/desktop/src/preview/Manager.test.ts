@@ -1,5 +1,8 @@
 import { it as effectIt } from "@effect/vitest";
-import type { DesktopPreviewRecordingFrame } from "@t3tools/contracts";
+import type {
+  DesktopPreviewRecordingFrame,
+  DesktopWorkspaceShortcutEvent,
+} from "@t3tools/contracts";
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -279,6 +282,7 @@ const makeFaviconWebContents = (options?: {
       options?.rasterize ? options.rasterize(scripts[0]?.code ?? "") : TEST_FAVICON,
   );
   const reload = vi.fn();
+  const focus = vi.fn();
   const loadURL = vi.fn(async (url: string) => {
     currentUrl = url;
   });
@@ -296,6 +300,7 @@ const makeFaviconWebContents = (options?: {
     setZoomFactor: vi.fn(),
     setAudioMuted: vi.fn(),
     isCurrentlyAudible: () => false,
+    focus,
     reload,
     reloadIgnoringCache: vi.fn(),
     loadURL,
@@ -320,6 +325,7 @@ const makeFaviconWebContents = (options?: {
   return {
     executeJavaScriptInIsolatedWorld,
     fetch,
+    focus,
     debuggerOff,
     listeners,
     loadURL,
@@ -411,6 +417,58 @@ describe("PreviewManager", () => {
           loading: false,
         });
         expect(fromId).not.toHaveBeenCalled();
+      }),
+    ),
+  );
+
+  effectIt.effect("focuses the live registered browser guest", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const preview = makeFaviconWebContents();
+        fromId.mockReturnValue(preview.webContents);
+        yield* manager.createTab("tab_focus");
+        yield* manager.registerWebview("tab_focus", 42);
+
+        yield* manager.focusTab("tab_focus");
+
+        expect(preview.focus).toHaveBeenCalledOnce();
+      }),
+    ),
+  );
+
+  effectIt.effect("prevents an exact workspace direction before notifying the renderer", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const preview = makeFaviconWebContents();
+        fromId.mockReturnValue(preview.webContents);
+        const received: DesktopWorkspaceShortcutEvent[] = [];
+        yield* manager.subscribeWorkspaceShortcuts((event) =>
+          Effect.sync(() => {
+            received.push(event);
+          }),
+        );
+        yield* manager.setWorkspaceMode({ active: true, bindings: [] });
+        yield* manager.createTab("tab_workspace_shortcut");
+        yield* manager.registerWebview("tab_workspace_shortcut", 42);
+        const preventDefault = vi.fn();
+
+        preview.listeners.get("before-input-event")?.(
+          { preventDefault } as never,
+          {
+            type: "keyDown",
+            key: "j",
+            meta: false,
+            control: true,
+            shift: false,
+            alt: false,
+          } as never,
+        );
+
+        expect(preventDefault).toHaveBeenCalledOnce();
+        yield* settle(() => received.length === 1);
+        expect(received).toEqual([
+          { kind: "direction", direction: "down", tabId: "tab_workspace_shortcut" },
+        ]);
       }),
     ),
   );

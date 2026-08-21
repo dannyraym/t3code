@@ -164,7 +164,7 @@ import {
   foldSubagentActivities,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { DiffWorkerPoolProvider } from "./DiffWorkerPoolProvider";
-import { WorkspaceAgentHost } from "../workspace/WorkspaceAgentHost";
+import { useWorkspaceAgentPlacement } from "../workspace/WorkspaceAgentHost";
 import { WorkspaceCanvas, workspaceSurfaceId } from "../workspace/WorkspaceCanvas";
 import { createWorkspaceDispatcher } from "../workspace/workspaceDispatcher";
 import { createWorkspaceFocusRegistry } from "../workspace/workspaceFocusRegistry";
@@ -1238,6 +1238,7 @@ function ChatViewContent(props: ChatViewProps) {
   const workspaceStoreRef = useRef<ReturnType<typeof createWorkspaceStore> | null>(null);
   workspaceStoreRef.current ??= createWorkspaceStore();
   const workspaceStore = workspaceStoreRef.current;
+  const workspaceAgentPlacement = useWorkspaceAgentPlacement(workspaceStore);
   const workspaceFocusRegistryRef = useRef<ReturnType<typeof createWorkspaceFocusRegistry> | null>(
     null,
   );
@@ -4825,11 +4826,11 @@ function ChatViewContent(props: ChatViewProps) {
 
   const workspaceAvailable = Boolean(
     isElectron &&
-      window.desktopBridge?.workspace &&
-      activeThreadRef &&
-      activeThreadId &&
-      activeProject &&
-      activeWorkspaceRoot,
+    window.desktopBridge?.workspace &&
+    activeThreadRef &&
+    activeThreadId &&
+    activeProject &&
+    activeWorkspaceRoot,
   );
   const exitWorkspace = useCallback(() => {
     workspaceStore.exit();
@@ -4979,6 +4980,7 @@ function ChatViewContent(props: ChatViewProps) {
     workspaceStore.exit();
     setWorkspaceMode(false);
   }, [routeThreadKey, workspaceStore]);
+  useEffect(() => () => workspaceDispatcher.destroy(), [workspaceDispatcher]);
 
   useEffect(() => {
     const handler = (event: globalThis.KeyboardEvent) => {
@@ -6657,6 +6659,13 @@ function ChatViewContent(props: ChatViewProps) {
         workspaceTerminalFocusRef.current?.();
         return;
       }
+      if (surface.kind === "file" && target.dataset.workspacePane) {
+        const editor = target.querySelector<HTMLElement>(
+          '[contenteditable="true"], textarea, input:not([type="hidden"])',
+        );
+        (editor ?? target).focus({ preventScroll: true });
+        return;
+      }
       target.focus({ preventScroll: true });
     },
     [composerRef],
@@ -6672,14 +6681,22 @@ function ChatViewContent(props: ChatViewProps) {
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
       {!workspaceMode && rightPanelOpen && !shouldUseRightPanelSheet ? panelLayoutControls : null}
-      <WorkspaceAgentHost store={workspaceStore}>
-        <div
-          className={cn(
-            "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
-            !workspaceMode && rightPanelMaximized ? "w-0 flex-none" : "flex-1",
-          )}
-          data-chat-column-maximized-away={!workspaceMode && rightPanelMaximized ? "true" : "false"}
-        >
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+          workspaceAgentPlacement.mode === "placed" && "absolute z-10 overflow-hidden",
+          workspaceAgentPlacement.mode === "hidden" && "hidden",
+          !workspaceMode && rightPanelMaximized ? "w-0 flex-none" : "flex-1",
+        )}
+        data-chat-column-maximized-away={!workspaceMode && rightPanelMaximized ? "true" : "false"}
+        {...(workspaceAgentPlacement.mode === "placed"
+          ? {
+              style: workspaceAgentPlacement.style,
+              onPointerDownCapture: () =>
+                workspaceStore.setActivePane(workspaceAgentPlacement.paneId),
+            }
+          : {})}
+      >
         {/* Top bar */}
         <WorkspacePageHeader
           data-chat-header
@@ -7068,9 +7085,7 @@ function ChatViewContent(props: ChatViewProps) {
             threadRef={mountedThreadRef}
             threadId={mountedThreadRef.threadId}
             visible={
-              !workspaceMode &&
-              mountedThreadKey === activeThreadKey &&
-              terminalUiState.terminalOpen
+              !workspaceMode && mountedThreadKey === activeThreadKey && terminalUiState.terminalOpen
             }
             launchContext={
               mountedThreadKey === activeThreadKey ? (activeTerminalLaunchContext ?? null) : null
@@ -7084,8 +7099,7 @@ function ChatViewContent(props: ChatViewProps) {
             onAddTerminalContext={addTerminalContextToDraft}
           />
         ))}
-        </div>
-      </WorkspaceAgentHost>
+      </div>
 
       <WorkspaceCanvas
         store={workspaceStore}

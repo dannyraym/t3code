@@ -1,44 +1,38 @@
-import { useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useSyncExternalStore, type CSSProperties } from "react";
 
 import { projectWorkspaceRects } from "./workspaceGeometry";
 import type { WorkspaceStore } from "./workspaceStore";
-import { workspaceLeaves } from "./workspaceTopology";
+import { workspaceLeaves, type WorkspacePaneId } from "./workspaceTopology";
 
-export function WorkspaceAgentHost({
-  store,
-  children,
-}: {
-  readonly store: WorkspaceStore;
-  readonly children: ReactNode;
-}) {
+export type WorkspaceAgentPlacement =
+  | { readonly mode: "plain" }
+  | { readonly mode: "hidden" }
+  | {
+      readonly mode: "placed";
+      readonly paneId: WorkspacePaneId;
+      readonly style: CSSProperties;
+    };
+
+export function useWorkspaceAgentPlacement(store: WorkspaceStore): WorkspaceAgentPlacement {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  const placement = useMemo(() => {
-    if (!state.topology) return null;
+  return useMemo(() => {
+    if (state.mode !== "workspace") return { mode: "plain" };
+    if (!state.topology) return { mode: "hidden" };
     const pane = workspaceLeaves(state.topology.root).find(
       (entry) => state.topology?.surfaces.get(entry.surfaceId)?.kind === "agent",
     );
-    if (!pane) return null;
+    if (!pane) return { mode: "hidden" };
     const rect = projectWorkspaceRects(state.topology.root).get(pane.id);
-    return rect ? { paneId: pane.id, rect } : null;
-  }, [state.topology]);
-
-  if (state.mode !== "workspace" || !placement) {
-    return <div className="contents">{children}</div>;
-  }
-
-  return (
-    <div
-      className="absolute z-10 flex min-h-0 min-w-0 overflow-hidden"
-      data-workspace-agent-host
-      style={{
-        left: `${placement.rect.x * 100}%`,
-        top: `${placement.rect.y * 100}%`,
-        width: `${placement.rect.width * 100}%`,
-        height: `${placement.rect.height * 100}%`,
-      }}
-      onPointerDownCapture={() => store.setActivePane(placement.paneId)}
-    >
-      {children}
-    </div>
-  );
+    if (!rect) return { mode: "hidden" };
+    return {
+      mode: "placed",
+      paneId: pane.id,
+      style: {
+        left: `${rect.x * 100}%`,
+        top: `${rect.y * 100}%`,
+        width: `${rect.width * 100}%`,
+        height: `${rect.height * 100}%`,
+      },
+    };
+  }, [state.mode, state.topology]);
 }
