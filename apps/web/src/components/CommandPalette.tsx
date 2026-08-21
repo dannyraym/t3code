@@ -56,7 +56,6 @@ import {
   useReducer,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -91,11 +90,7 @@ import {
   resolveProjectPathForDispatch,
 } from "../lib/projectPaths";
 import { onOpenCommandPalette } from "../commandPaletteBus";
-import {
-  getWorkspaceCommandSnapshot,
-  requestWorkspaceCommand,
-  subscribeWorkspaceCommandSnapshot,
-} from "../workspace/workspaceCommandBus";
+import { useThreadPaneCommandSource } from "../multiplexer/threadPaneCommandSource";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
@@ -571,11 +566,7 @@ function OpenCommandPaletteDialog(props: {
   readonly openOverlayMode: (mode: SearchOverlayMode) => void;
   readonly clearOpenIntent: () => void;
 }) {
-  const workspaceCommands = useSyncExternalStore(
-    subscribeWorkspaceCommandSnapshot,
-    getWorkspaceCommandSnapshot,
-    getWorkspaceCommandSnapshot,
-  );
+  const threadPaneCommands = useThreadPaneCommandSource();
   const navigate = useNavigate();
   const { clearOpenIntent, openIntent, openOverlayMode, setOpen } = props;
   const [query, setQuery] = useState("");
@@ -1500,56 +1491,33 @@ function OpenCommandPaletteDialog(props: {
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
-  if (workspaceCommands.available) {
-    actionItems.push({
-      kind: "action",
-      value: "action:workspace-toggle",
-      searchTerms: ["workspace", "multiplexer", "panes", "hyprland", "layout"],
-      title: workspaceCommands.active ? "Exit workspace" : "Enter workspace",
-      icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
-      shortcutCommand: "workspace.toggle",
-      run: () =>
-        requestWorkspaceCommand({ id: "workspace.mode.toggle", input: {} }, "command-palette"),
-    });
-    if (workspaceCommands.active) {
-      actionItems.push(
-        {
-          kind: "action",
-          value: "action:workspace-split-right",
-          searchTerms: ["workspace", "split", "pane", "right"],
-          title: "Split workspace pane right",
-          icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
-          shortcutCommand: "workspace.splitRight",
-          run: () =>
-            requestWorkspaceCommand(
-              { id: "workspace.pane.split", input: { axis: "x" } },
-              "command-palette",
-            ),
-        },
-        {
-          kind: "action",
-          value: "action:workspace-split-down",
-          searchTerms: ["workspace", "split", "pane", "down"],
-          title: "Split workspace pane down",
-          icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
-          shortcutCommand: "workspace.splitDown",
-          run: () =>
-            requestWorkspaceCommand(
-              { id: "workspace.pane.split", input: { axis: "y" } },
-              "command-palette",
-            ),
-        },
-        {
-          kind: "action",
-          value: "action:workspace-close-pane",
-          searchTerms: ["workspace", "close", "pane"],
-          title: "Close workspace pane",
-          icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
-          shortcutCommand: "workspace.closePane",
-          run: () =>
-            requestWorkspaceCommand({ id: "workspace.pane.close", input: {} }, "command-palette"),
-        },
-      );
+  if (threadPaneCommands) {
+    for (const [command, request] of threadPaneCommands.commands) {
+      const title =
+        command === "pane.splitTerminal"
+          ? "Split terminal pane"
+          : command === "pane.splitBrowser"
+            ? "Split browser pane"
+            : command === "pane.splitFile"
+              ? "Split file pane"
+              : command === "pane.zoomToggle"
+                ? "Zoom or unzoom pane"
+                : command === "pane.close"
+                  ? "Close pane"
+                  : command === "pane.resizeGrow"
+                    ? "Grow pane"
+                    : command === "pane.resizeShrink"
+                      ? "Shrink pane"
+                      : `Move pane ${command.slice("pane.move".length).toLowerCase()}`;
+      actionItems.push({
+        kind: "action",
+        value: `action:${command}`,
+        searchTerms: ["multiplexer", "pane", "hyprland", "layout", title],
+        title,
+        icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: command,
+        run: () => threadPaneCommands.dispatchRequest(request, "command-palette"),
+      });
     }
   }
 

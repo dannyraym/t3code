@@ -1,7 +1,7 @@
 import { it as effectIt } from "@effect/vitest";
 import type {
   DesktopPreviewRecordingFrame,
-  DesktopWorkspaceShortcutEvent,
+  DesktopThreadPaneShortcutEvent,
 } from "@t3tools/contracts";
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Cause from "effect/Cause";
@@ -61,7 +61,7 @@ describe("isPreviewRefreshShortcut", () => {
   });
 });
 
-describe("matchWorkspaceShortcut", () => {
+describe("matchThreadPaneShortcut", () => {
   const input = (overrides: Partial<Electron.Input> = {}) =>
     ({
       type: "keyDown",
@@ -81,38 +81,37 @@ describe("matchWorkspaceShortcut", () => {
     modKey: true,
   };
 
-  it("intercepts exact Ctrl+H/J/K/L only while workspace mode is active", () => {
-    const mode = { active: true, bindings: [] };
-    expect(PreviewManager.matchWorkspaceShortcut(input(), mode, true)).toEqual({
-      kind: "direction",
-      direction: "left",
-    });
-    expect(PreviewManager.matchWorkspaceShortcut(input({ key: "l" }), mode, true)).toEqual({
-      kind: "direction",
-      direction: "right",
-    });
-    expect(PreviewManager.matchWorkspaceShortcut(input({ alt: true }), mode, true)).toBeNull();
+  it("intercepts exact Ctrl+H/J/K/L while a thread context is active", () => {
+    const context = {
+      threadRef: { environmentId: "local", threadId: "thread-1" },
+      bindings: [],
+    };
+    expect(PreviewManager.matchThreadPaneShortcut(input(), context, true)).toBe("pane.focusLeft");
+    expect(PreviewManager.matchThreadPaneShortcut(input({ key: "l" }), context, true)).toBe(
+      "pane.focusRight",
+    );
+    expect(PreviewManager.matchThreadPaneShortcut(input({ alt: true }), context, true)).toBeNull();
     expect(
-      PreviewManager.matchWorkspaceShortcut(input(), { ...mode, active: false }, true),
+      PreviewManager.matchThreadPaneShortcut(input(), { ...context, threadRef: null }, true),
     ).toBeNull();
   });
 
-  it("matches the configured toggle in plain mode without collapsing Alt into mod+W", () => {
-    const mode = {
-      active: false,
-      bindings: [{ command: "workspace.toggle" as const, shortcut }],
+  it("matches configured pane commands without collapsing Alt into mod+W", () => {
+    const context = {
+      threadRef: { environmentId: "local", threadId: "thread-1" },
+      bindings: [{ command: "pane.zoomToggle" as const, shortcut }],
     };
     expect(
-      PreviewManager.matchWorkspaceShortcut(
+      PreviewManager.matchThreadPaneShortcut(
         input({ key: "w", meta: true, control: false, alt: true }),
-        mode,
+        context,
         true,
       ),
-    ).toEqual({ kind: "command", command: "workspace.toggle" });
+    ).toBe("pane.zoomToggle");
     expect(
-      PreviewManager.matchWorkspaceShortcut(
+      PreviewManager.matchThreadPaneShortcut(
         input({ key: "w", meta: true, control: false, alt: false }),
-        mode,
+        context,
         true,
       ),
     ).toBeNull();
@@ -436,18 +435,21 @@ describe("PreviewManager", () => {
     ),
   );
 
-  effectIt.effect("prevents an exact workspace direction before notifying the renderer", () =>
+  effectIt.effect("prevents an exact pane direction before notifying the renderer", () =>
     withManager((manager) =>
       Effect.gen(function* () {
         const preview = makeFaviconWebContents();
         fromId.mockReturnValue(preview.webContents);
-        const received: DesktopWorkspaceShortcutEvent[] = [];
-        yield* manager.subscribeWorkspaceShortcuts((event) =>
+        const received: DesktopThreadPaneShortcutEvent[] = [];
+        yield* manager.subscribeThreadPaneShortcuts((event) =>
           Effect.sync(() => {
             received.push(event);
           }),
         );
-        yield* manager.setWorkspaceMode({ active: true, bindings: [] });
+        yield* manager.setThreadPaneContext({
+          threadRef: { environmentId: "local", threadId: "thread-1" },
+          bindings: [],
+        });
         yield* manager.createTab("tab_workspace_shortcut");
         yield* manager.registerWebview("tab_workspace_shortcut", 42);
         const preventDefault = vi.fn();
@@ -467,7 +469,11 @@ describe("PreviewManager", () => {
         expect(preventDefault).toHaveBeenCalledOnce();
         yield* settle(() => received.length === 1);
         expect(received).toEqual([
-          { kind: "direction", direction: "down", tabId: "tab_workspace_shortcut" },
+          {
+            threadRef: { environmentId: "local", threadId: "thread-1" },
+            browserTabId: "tab_workspace_shortcut",
+            command: "pane.focusDown",
+          },
         ]);
       }),
     ),

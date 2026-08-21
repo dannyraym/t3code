@@ -3,7 +3,7 @@ import type {
   DesktopPreviewPointerEvent,
   DesktopPreviewRecordingFrame,
   DesktopPreviewTabState,
-  DesktopWorkspaceShortcutEvent,
+  DesktopThreadPaneShortcutEvent,
 } from "@t3tools/contracts";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer } from "electron";
@@ -163,16 +163,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.UPDATE_STATE_CHANNEL, wrappedListener);
     };
   },
-  workspace: {
-    setMode: (input) => ipcRenderer.invoke(IpcChannels.WORKSPACE_SET_MODE_CHANNEL, input),
+  threadPanes: {
+    setContext: (input) => ipcRenderer.invoke(IpcChannels.THREAD_PANES_SET_CONTEXT_CHANNEL, input),
     onShortcut: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, shortcut: unknown) => {
         if (typeof shortcut !== "object" || shortcut === null) return;
-        listener(shortcut as DesktopWorkspaceShortcutEvent);
+        listener(shortcut as DesktopThreadPaneShortcutEvent);
       };
-      ipcRenderer.on(IpcChannels.WORKSPACE_SHORTCUT_CHANNEL, wrappedListener);
+      ipcRenderer.on(IpcChannels.THREAD_PANES_SHORTCUT_CHANNEL, wrappedListener);
       return () =>
-        ipcRenderer.removeListener(IpcChannels.WORKSPACE_SHORTCUT_CHANNEL, wrappedListener);
+        ipcRenderer.removeListener(IpcChannels.THREAD_PANES_SHORTCUT_CHANNEL, wrappedListener);
     },
   },
   preview: {

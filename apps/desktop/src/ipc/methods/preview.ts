@@ -18,7 +18,7 @@ import {
   DesktopPreviewCreateTabInputSchema,
   DesktopPreviewTabInputSchema,
   DesktopPreviewWebviewConfigSchema,
-  DesktopWorkspaceModeInput,
+  DesktopThreadPaneContextInput,
   PreviewAnnotationSubmissionResultSchema,
   PreviewAutomationSnapshot,
   PreviewAutomationStatus,
@@ -47,8 +47,8 @@ export const installPreviewEventForwarding = Effect.fn(
   yield* manager.subscribePointerEvents((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_POINTER_EVENT_CHANNEL, event),
   );
-  yield* manager.subscribeWorkspaceShortcuts((event) =>
-    electronWindow.sendAll(IpcChannels.WORKSPACE_SHORTCUT_CHANNEL, event),
+  yield* manager.subscribeThreadPaneShortcuts((event) =>
+    electronWindow.sendAll(IpcChannels.THREAD_PANES_SHORTCUT_CHANNEL, event),
   );
 });
 
@@ -96,13 +96,13 @@ export const focusTab = DesktopIpc.makeIpcMethod({
   }),
 });
 
-export const setWorkspaceMode = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.WORKSPACE_SET_MODE_CHANNEL,
-  payload: DesktopWorkspaceModeInput,
+export const setThreadPaneContext = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.THREAD_PANES_SET_CONTEXT_CHANNEL,
+  payload: DesktopThreadPaneContextInput,
   result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.workspace.setMode")(function* (input) {
+  handler: Effect.fn("desktop.ipc.threadPanes.setContext")(function* (input) {
     const manager = yield* PreviewManager.PreviewManager;
-    yield* manager.setWorkspaceMode(input);
+    yield* manager.setThreadPaneContext(input);
   }),
 });
 
@@ -398,7 +398,7 @@ export const methods = [
   closeTab,
   registerWebview,
   focusTab,
-  setWorkspaceMode,
+  setThreadPaneContext,
   navigate,
   goBack,
   goForward,

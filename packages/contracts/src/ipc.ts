@@ -90,7 +90,7 @@ import type {
 import { EnvironmentId } from "./baseSchemas.ts";
 import { AuthAccessTokenResult, AuthSessionState, AuthWebSocketTicketResult } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
-import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+import { ExecutionEnvironmentDescriptor, ScopedThreadRef } from "./environment.ts";
 import type { ClientSettings } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import type {
@@ -101,40 +101,42 @@ import type {
   SourceControlRepositoryInfo,
   SourceControlRepositoryLookupInput,
 } from "./sourceControl.ts";
-import { KeybindingShortcut, WORKSPACE_KEYBINDING_COMMANDS } from "./keybindings.ts";
+import { KeybindingShortcut, THREAD_PANE_KEYBINDING_COMMANDS } from "./keybindings.ts";
 
-export const DesktopWorkspaceDirection = Schema.Literals(["left", "down", "up", "right"]);
-export type DesktopWorkspaceDirection = typeof DesktopWorkspaceDirection.Type;
+export const DESKTOP_THREAD_PANE_COMMANDS = [
+  ...THREAD_PANE_KEYBINDING_COMMANDS,
+  "thread.previous",
+  "thread.next",
+  "pane.focusLeft",
+  "pane.focusDown",
+  "pane.focusUp",
+  "pane.focusRight",
+] as const;
+export const DesktopThreadPaneCommand = Schema.Literals(DESKTOP_THREAD_PANE_COMMANDS);
+export type DesktopThreadPaneCommand = typeof DesktopThreadPaneCommand.Type;
 
-export const DesktopWorkspaceBinding = Schema.Struct({
-  command: Schema.Literals(WORKSPACE_KEYBINDING_COMMANDS),
+export const DesktopThreadPaneBinding = Schema.Struct({
+  command: DesktopThreadPaneCommand,
   shortcut: KeybindingShortcut,
 });
-export type DesktopWorkspaceBinding = typeof DesktopWorkspaceBinding.Type;
+export type DesktopThreadPaneBinding = typeof DesktopThreadPaneBinding.Type;
 
-export const DesktopWorkspaceModeInput = Schema.Struct({
-  active: Schema.Boolean,
-  bindings: Schema.Array(DesktopWorkspaceBinding),
+export const DesktopThreadPaneContextInput = Schema.Struct({
+  threadRef: Schema.NullOr(ScopedThreadRef),
+  bindings: Schema.Array(DesktopThreadPaneBinding),
 });
-export type DesktopWorkspaceModeInput = typeof DesktopWorkspaceModeInput.Type;
+export type DesktopThreadPaneContextInput = typeof DesktopThreadPaneContextInput.Type;
 
-export const DesktopWorkspaceShortcutEvent = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("direction"),
-    tabId: Schema.String,
-    direction: DesktopWorkspaceDirection,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("command"),
-    tabId: Schema.String,
-    command: Schema.Literals(WORKSPACE_KEYBINDING_COMMANDS),
-  }),
-]);
-export type DesktopWorkspaceShortcutEvent = typeof DesktopWorkspaceShortcutEvent.Type;
+export const DesktopThreadPaneShortcutEvent = Schema.Struct({
+  threadRef: ScopedThreadRef,
+  browserTabId: Schema.String,
+  command: DesktopThreadPaneCommand,
+});
+export type DesktopThreadPaneShortcutEvent = typeof DesktopThreadPaneShortcutEvent.Type;
 
-export interface DesktopWorkspaceBridge {
-  readonly setMode: (input: DesktopWorkspaceModeInput) => Promise<void>;
-  readonly onShortcut: (listener: (event: DesktopWorkspaceShortcutEvent) => void) => () => void;
+export interface DesktopThreadPaneBridge {
+  readonly setContext: (input: DesktopThreadPaneContextInput) => Promise<void>;
+  readonly onShortcut: (listener: (event: DesktopThreadPaneShortcutEvent) => void) => () => void;
 }
 
 export interface ContextMenuItem<T extends string = string> {
@@ -1178,8 +1180,8 @@ export interface DesktopBridge {
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   installUpdate: () => Promise<DesktopUpdateActionResult>;
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void;
-  /** Desktop-only keyboard bridge for native browser guests in workspace mode. */
-  workspace?: DesktopWorkspaceBridge;
+  /** Desktop-only keyboard bridge for native browser guests in thread panes. */
+  threadPanes?: DesktopThreadPaneBridge;
   /**
    * Desktop-only preview surface. Present iff the renderer is hosted by the
    * Electron desktop build; web builds have `preview === undefined`.
