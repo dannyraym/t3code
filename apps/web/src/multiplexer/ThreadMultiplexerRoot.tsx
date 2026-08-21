@@ -13,8 +13,10 @@ import {
   type ReactNode,
 } from "react";
 import { resolveShortcutCommand } from "~/keybindings";
+import { requestThreadTraversal } from "~/threadTraversalBus";
 import { MAIN_LEFT_LAYOUT_POLICY } from "./mainLeftLayoutPolicy";
 import { createPaneTransitionPresenter } from "./paneTransitionPresenter";
+import { createDeferredFinalizer } from "./deferredFinalizer";
 import { createThreadCommandQueue } from "./threadCommandQueue";
 import {
   fixedThreadPaneDirection,
@@ -36,6 +38,10 @@ import {
 import type { ThreadMultiplexerStore } from "./threadMultiplexerStore";
 import { createThreadPresenterRegistry } from "./threadPresenterRegistry";
 import { ThreadSurfaceDeck } from "./ThreadSurfaceDeck";
+import {
+  installThreadMultiplexerDiagnostics,
+  recordThreadPaneInput,
+} from "./threadMultiplexerDiagnostics";
 
 export interface ThreadMultiplexerRootProps {
   readonly enabled: boolean;
@@ -57,30 +63,16 @@ export interface ThreadMultiplexerRootProps {
   ) => boolean | Promise<boolean>;
 }
 
-const THREAD_TRAVERSAL_REPLAY = "t3ThreadMultiplexerTraversalReplay";
-
-function replayThreadTraversalShortcut(direction: "previous" | "next"): void {
-  const event = new KeyboardEvent("keydown", {
-    key: direction === "previous" ? "[" : "]",
-    code: direction === "previous" ? "BracketLeft" : "BracketRight",
-    metaKey: navigator.platform.toLowerCase().includes("mac"),
-    ctrlKey: !navigator.platform.toLowerCase().includes("mac"),
-    shiftKey: true,
-    bubbles: true,
-  });
-  Object.defineProperty(event, THREAD_TRAVERSAL_REPLAY, { value: true });
-  window.dispatchEvent(event);
-}
-
 export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
+  installThreadMultiplexerDiagnostics();
   const createSurfaceRef = useRef(props.createSurface);
   const closeSurfaceRef = useRef(props.closeOwnedResource);
   createSurfaceRef.current = props.createSurface;
   closeSurfaceRef.current = props.closeOwnedResource;
 
-  useMemo(() => {
-    if (!props.enabled) return null;
-    return props.store.ensureThread({
+  useEffect(() => {
+    if (!props.enabled) return;
+    props.store.ensureThread({
       projectRef: props.projectRef,
       threadRef: props.threadRef,
       seedSurface: props.seedSurface,
@@ -104,33 +96,38 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     presenters: presenterRegistryRef.current,
     transitions: transitionsRef.current,
     policy: MAIN_LEFT_LAYOUT_POLICY,
-    activateRelativeThread: replayThreadTraversalShortcut,
+    activateRelativeThread: (direction) => {
+      requestThreadTraversal(direction);
+    },
     resources: {
       createSurface: (input) => createSurfaceRef.current(input),
       closeOwnedResource: (surface) => closeSurfaceRef.current(surface),
     },
   });
   const dispatcher = dispatcherRef.current;
+  const finalizerRef = useRef<ReturnType<typeof createDeferredFinalizer> | null>(null);
+  finalizerRef.current ??= createDeferredFinalizer(() => {
+    dispatcher.dispose();
+    presenterRegistryRef.current?.dispose();
+    transitionsRef.current?.dispose();
+  });
 
   useEffect(() => {
     if (!props.enabled) return;
     props.store.activateThread(props.threadRef);
     return () => presenterRegistryRef.current?.releaseThread(props.threadRef);
   }, [props.enabled, props.store, props.threadRef]);
-  useEffect(
-    () => () => {
-      dispatcher.dispose();
-      presenterRegistryRef.current?.dispose();
-      transitionsRef.current?.dispose();
-    },
-    [dispatcher],
-  );
+  useEffect(() => finalizerRef.current?.setup(), []);
 
   const dispatchRequest = useCallback(
     async (request: ThreadMultiplexerActionRequest, origin: ThreadMultiplexerActionOrigin) => {
-      await dispatcher.dispatch(
-        makeThreadMultiplexerActionEnvelope({ threadRef: props.threadRef, origin, request }),
-      );
+      const envelope = makeThreadMultiplexerActionEnvelope({
+        threadRef: props.threadRef,
+        origin,
+        request,
+      });
+      recordThreadPaneInput(envelope);
+      await dispatcher.dispatch(envelope);
     },
     [dispatcher, props.threadRef],
   );
@@ -206,13 +203,6 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
   useEffect(() => {
     if (!props.enabled) return;
     const handler = (event: KeyboardEvent) => {
-      if (
-        (event as KeyboardEvent & { t3ThreadMultiplexerTraversalReplay?: true })[
-          THREAD_TRAVERSAL_REPLAY
-        ]
-      ) {
-        return;
-      }
       const direction = fixedThreadPaneDirection(event);
       const command = direction
         ? null
@@ -231,7 +221,10 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
             : null;
       if (!request) return;
       event.preventDefault();
-      event.stopPropagation();
+      // A thread traversal can synchronously mount the destination root while
+      // this same native event is still dispatching on `window`. Prevent that
+      // newly-installed capture listener from replaying the command.
+      event.stopImmediatePropagation();
       void dispatchRequest(request, "keyboard");
     };
     window.addEventListener("keydown", handler, true);

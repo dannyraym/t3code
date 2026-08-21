@@ -9,6 +9,7 @@ import type {
 import type { PaneTransitionPresenter } from "./paneTransitionPresenter";
 import type { ThreadPresenterRegistry } from "./threadPresenterRegistry";
 import type { ThreadPresenterLease } from "./threadPresenterRegistry";
+import { recordThreadPresenterMount } from "./threadMultiplexerDiagnostics";
 
 export interface ThreadSurfaceDeckProps {
   readonly document: ThreadPaneDocument;
@@ -58,10 +59,18 @@ const ThreadSurfaceHost = memo(function ThreadSurfaceHost({
     const claimed = presenterRegistry.claim({ threadRef, paneId, surface });
     if (!claimed.ok) throw new Error(`Duplicate presenter for ${surface.id}`);
     leaseRef.current = claimed.lease;
+    const lifetime = recordThreadPresenterMount({
+      threadRef,
+      paneId,
+      surface,
+      resourceKey: claimed.lease.resourceKey,
+    });
+    if (rootRef.current) rootRef.current.dataset.threadPresenterId = lifetime.presenterId;
     claimed.lease.setFocusHandle({
       focus: () => (rootRef.current ? focusSurface(surface, rootRef.current) : false),
     });
     return () => {
+      lifetime.unmount();
       leaseRef.current = null;
       claimed.lease.release();
     };
@@ -96,7 +105,6 @@ const ThreadSurfaceHost = memo(function ThreadSurfaceHost({
       style={style}
       onPointerDownCapture={() => onActivate(paneId)}
       onFocusCapture={(event) => {
-        onActivate(paneId);
         if (event.target instanceof HTMLElement && event.target !== rootRef.current) {
           leaseRef.current?.rememberFocusTarget(event.target);
         }

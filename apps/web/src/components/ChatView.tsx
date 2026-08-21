@@ -6555,8 +6555,13 @@ function ChatViewContent(props: ChatViewProps) {
         return true;
       }
       if (resource.kind === "browser") {
-        void window.desktopBridge?.preview?.focusTab(resource.tabId);
-        return true;
+        const focusRequest = window.desktopBridge?.preview?.focusTab(resource.tabId);
+        return (
+          focusRequest?.then(
+            () => true,
+            () => false,
+          ) ?? false
+        );
       }
       if (resource.kind === "terminal") {
         paneTerminalFocusHandles.current.get(resource.terminalId)?.current?.();
@@ -6613,7 +6618,7 @@ function ChatViewContent(props: ChatViewProps) {
               reserveNativeControls={reserveTitleBarControlInset && !inlineRightPanelOwnsTitleBar}
               className="relative bg-background"
             >
-              {!rightPanelOpen ? panelLayoutControls : null}
+              {!isElectron && !rightPanelOpen ? panelLayoutControls : null}
               <ChatHeader
                 {...(!supportsPullRequests || threadRepository === null
                   ? {}

@@ -749,6 +749,30 @@ describe("resolveShortcutCommand", () => {
     );
   });
 
+  it("matches Option-modified resize symbols using the physical key code on macOS", () => {
+    const keybindings = compile([
+      { shortcut: modShortcut("=", { altKey: true }), command: "pane.resizeGrow" },
+      { shortcut: modShortcut("-", { altKey: true }), command: "pane.resizeShrink" },
+    ]);
+
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "≠", code: "Equal", metaKey: true, altKey: true }),
+        keybindings,
+        { platform: "MacIntel" },
+      ),
+      "pane.resizeGrow",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "–", code: "Minus", metaKey: true, altKey: true }),
+        keybindings,
+        { platform: "MacIntel" },
+      ),
+      "pane.resizeShrink",
+    );
+  });
+
   it("matches non-Latin layout letters using the physical key code", () => {
     const keybindings = compile([{ shortcut: modShortcut("d"), command: "diff.toggle" }]);
 

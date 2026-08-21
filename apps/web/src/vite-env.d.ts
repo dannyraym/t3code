@@ -1,6 +1,7 @@
 /// <reference types="vite-plus/client" />
 
 import type { DesktopBridge } from "@t3tools/contracts";
+import type { ThreadMultiplexerDiagnostics } from "./multiplexer/threadMultiplexerDiagnostics";
 
 interface ImportMetaEnv {
   readonly VITE_HTTP_URL: string;
@@ -23,5 +24,6 @@ interface ImportMeta {
 declare global {
   interface Window {
     desktopBridge?: DesktopBridge;
+    __t3ThreadMultiplexerDiagnostics?: ThreadMultiplexerDiagnostics;
   }
 }

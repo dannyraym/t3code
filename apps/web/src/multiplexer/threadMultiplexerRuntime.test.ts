@@ -1,4 +1,5 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { MAIN_LEFT_LAYOUT_POLICY } from "./mainLeftLayoutPolicy";
 import { createPaneTransitionPresenter } from "./paneTransitionPresenter";
@@ -13,9 +14,10 @@ import {
 } from "./threadPaneDocument";
 import { createThreadPresenterRegistry } from "./threadPresenterRegistry";
 
-const projectRef = scopeProjectRef("local", "project-runtime");
-const threadRef = scopeThreadRef("local", "thread-runtime");
-const secondThreadRef = scopeThreadRef("local", "thread-runtime-2");
+const environmentId = EnvironmentId.make("local");
+const projectRef = scopeProjectRef(environmentId, ProjectId.make("project-runtime"));
+const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread-runtime"));
+const secondThreadRef = scopeThreadRef(environmentId, ThreadId.make("thread-runtime-2"));
 const paneId = (value: string) => value as ThreadPaneId;
 const surfaceId = (value: string) => value as ThreadSurfaceId;
 const terminalSurface = (id: string): ThreadSurfaceDescriptor => ({
@@ -68,6 +70,42 @@ describe("thread presenter registry", () => {
 });
 
 describe("thread multiplexer dispatcher", () => {
+  it("routes every serialized traversal origin through the semantic navigator", async () => {
+    const store = createThreadMultiplexerStore();
+    store.ensureThread({ projectRef, threadRef, seedSurface: null });
+    store.activateThread(threadRef);
+    const activations: string[] = [];
+    const dispatcher = createThreadMultiplexerDispatcher({
+      store,
+      queue: createThreadCommandQueue(),
+      presenters: createThreadPresenterRegistry(),
+      transitions: createPaneTransitionPresenter(),
+      policy: MAIN_LEFT_LAYOUT_POLICY,
+      activateRelativeThread: (direction) => {
+        activations.push(direction);
+      },
+      resources: {
+        createSurface: async () => terminalSurface("unused"),
+        closeOwnedResource: async () => undefined,
+      },
+    });
+    const request = { id: "thread.activate-relative", input: { direction: "next" } } as const;
+
+    await dispatcher.dispatch(
+      makeThreadMultiplexerActionEnvelope({ threadRef, origin: "keyboard", request }),
+    );
+    expect(activations).toEqual(["next"]);
+
+    await dispatcher.dispatch(
+      makeThreadMultiplexerActionEnvelope({
+        threadRef,
+        origin: "desktop-browser-guest",
+        request,
+      }),
+    );
+    expect(activations).toEqual(["next", "next"]);
+  });
+
   it("serializes creation, topology, focus, close, and owned-resource disposal", async () => {
     const store = createThreadMultiplexerStore();
     const initial = store.ensureThread({ projectRef, threadRef, seedSurface: null });

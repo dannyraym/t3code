@@ -10,6 +10,7 @@ import type {
   ThreadMultiplexerActionOutcome,
 } from "./threadMultiplexerAction";
 import type { ThreadMultiplexerStore } from "./threadMultiplexerStore";
+import { recordThreadPaneFocusApplied } from "./threadMultiplexerDiagnostics";
 
 export interface ThreadSurfaceResourceAdapter {
   readonly createSurface: (input: {
@@ -120,6 +121,7 @@ export function createThreadMultiplexerDispatcher(
     }
     if (operation._tag === "focus" || operation._tag === "focus-direction") {
       void dependencies.presenters.focus(result.value.focusPaneId);
+      recordThreadPaneFocusApplied(envelope, result.value.focusPaneId);
     }
     return {
       ok: true,

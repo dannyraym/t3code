@@ -1,4 +1,5 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { MAIN_LEFT_LAYOUT_POLICY } from "./mainLeftLayoutPolicy";
 import { fixedThreadPaneDirection, threadPaneRequestForCommand } from "./threadPaneCommandCatalog";
@@ -17,8 +18,9 @@ import {
 import { createThreadMultiplexerStore } from "./threadMultiplexerStore";
 import { makeThreadMultiplexerActionEnvelope } from "./threadMultiplexerAction";
 
-const projectRef = scopeProjectRef("local", "project-1");
-const threadRef = scopeThreadRef("local", "thread-1");
+const environmentId = EnvironmentId.make("local");
+const projectRef = scopeProjectRef(environmentId, ProjectId.make("project-1"));
+const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread-1"));
 const pane = (value: string) => value as ThreadPaneId;
 const surfaceId = (value: string) => value as ThreadSurfaceId;
 const split = (value: string) => value as ThreadSplitId;
@@ -231,7 +233,7 @@ describe("thread pane foundation", () => {
   it("retains independent documents across thread activation", () => {
     const store = createThreadMultiplexerStore();
     store.ensureThread({ projectRef, threadRef, seedSurface: null });
-    const second = scopeThreadRef("local", "thread-2");
+    const second = scopeThreadRef(environmentId, ThreadId.make("thread-2"));
     store.ensureThread({ projectRef, threadRef: second, seedSurface: null });
     const before = JSON.stringify(store.selectThreadDocument(threadRef));
     store.activateThread(second);
