@@ -34,19 +34,23 @@ export type ThreadMultiplexerActionRequest =
   | { readonly id: "pane.close"; readonly input: Record<string, never> }
   | {
       readonly id: "pane.resize-direction";
-      readonly input: { readonly direction: ThreadPaneDirection; readonly delta: number };
+      readonly input: { readonly direction: ThreadPaneDirection };
     }
   | {
-      readonly id: "pane.set-ratio";
+      readonly id: "pane.ratio-set";
       readonly input: { readonly splitId: string; readonly ratio: number };
     }
   | {
-      readonly id: "layout.set-policy";
+      readonly id: "layout.policy-set";
       readonly input: { readonly policy: ThreadPaneLayoutPolicy };
     }
   | {
-      readonly id: "layout.adjust-gap";
-      readonly input: { readonly gap: "inner" | "outer"; readonly deltaPx: number };
+      readonly id: "layout.gaps-set";
+      readonly input: { readonly innerGapPx: number; readonly outerGapPx: number };
+    }
+  | {
+      readonly id: "layout.gaps-adjust";
+      readonly input: { readonly target: "inner" | "outer"; readonly deltaPx: number };
     }
   | { readonly id: "layout.scroll"; readonly input: { readonly deltaPx: number } }
   | {

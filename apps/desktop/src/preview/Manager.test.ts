@@ -3,6 +3,7 @@ import {
   type DesktopPreviewRecordingFrame,
   type DesktopThreadPaneShortcutEvent,
   EnvironmentId,
+  THREAD_PANE_KEYBINDING_COMMANDS,
   ThreadId,
 } from "@t3tools/contracts";
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
@@ -122,6 +123,22 @@ describe("matchThreadPaneShortcut", () => {
         true,
       ),
     ).toBeNull();
+  });
+
+  it("forwards every configured spatial command while fixed focus remains separate", () => {
+    for (const command of THREAD_PANE_KEYBINDING_COMMANDS) {
+      const context = {
+        threadRef: workspaceThreadRef,
+        bindings: [{ command, shortcut }],
+      };
+      expect(
+        PreviewManager.matchThreadPaneShortcut(
+          input({ key: "w", meta: true, control: false, alt: true }),
+          context,
+          true,
+        ),
+      ).toBe(command);
+    }
   });
 });
 

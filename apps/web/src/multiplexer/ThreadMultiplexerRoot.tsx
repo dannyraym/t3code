@@ -38,6 +38,8 @@ import {
 import type { ThreadMultiplexerStore } from "./threadMultiplexerStore";
 import { createThreadPresenterRegistry } from "./threadPresenterRegistry";
 import { ThreadSurfaceDeck } from "./ThreadSurfaceDeck";
+import { ThreadPaneSettingsPopover } from "./ThreadPaneSettingsPopover";
+import { createThreadPaneResizeController } from "./threadPaneResizeController";
 import {
   installThreadMultiplexerDiagnostics,
   recordThreadPaneInput,
@@ -90,6 +92,10 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
   presenterRegistryRef.current ??= createThreadPresenterRegistry();
   const transitionsRef = useRef<ReturnType<typeof createPaneTransitionPresenter> | null>(null);
   transitionsRef.current ??= createPaneTransitionPresenter();
+  const resizeControllerRef = useRef<ReturnType<typeof createThreadPaneResizeController> | null>(
+    null,
+  );
+  resizeControllerRef.current ??= createThreadPaneResizeController();
   const queueRef = useRef<ReturnType<typeof createThreadCommandQueue> | null>(null);
   queueRef.current ??= createThreadCommandQueue();
   const dispatcherRef = useRef<ReturnType<typeof createThreadMultiplexerDispatcher> | null>(null);
@@ -113,6 +119,7 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     dispatcher.dispose();
     presenterRegistryRef.current?.dispose();
     transitionsRef.current?.dispose();
+    resizeControllerRef.current?.dispose();
   });
 
   useEffect(() => {
@@ -177,7 +184,7 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
     const bridge = window.desktopBridge?.threadPanes;
     if (!bridge) return;
     const commands = new Set([
-      ...THREAD_PANE_COMMANDS.map(([command]) => command),
+      ...THREAD_PANE_COMMANDS.map(({ command }) => command),
       "thread.previous",
       "thread.next",
     ]);
@@ -269,12 +276,27 @@ export function ThreadMultiplexerRoot(props: ThreadMultiplexerRootProps) {
         scene={scene}
         presenterRegistry={presenterRegistryRef.current}
         transitions={transitionsRef.current}
+        resizeController={resizeControllerRef.current}
         agentSurface={props.agentSurface}
         renderSurface={props.renderSurface}
         focusSurface={props.focusSurface}
         onActivate={(paneId: ThreadPaneId) =>
           void dispatchRequest({ id: "pane.focus", input: { paneId } }, "pointer")
         }
+        onRatioCommit={(splitId, ratio) =>
+          void dispatchRequest({ id: "pane.ratio-set", input: { splitId, ratio } }, "pointer")
+        }
+        onResizeDirection={(direction) =>
+          void dispatchRequest({ id: "pane.resize-direction", input: { direction } }, "pointer")
+        }
+        onScroll={(deltaPx) =>
+          void dispatchRequest({ id: "layout.scroll", input: { deltaPx } }, "pointer")
+        }
+      />
+      <ThreadPaneSettingsPopover
+        policy={document.layoutPolicy}
+        settings={document.settings}
+        dispatch={dispatchRequest}
       />
     </div>
   );

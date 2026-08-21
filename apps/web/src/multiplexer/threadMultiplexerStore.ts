@@ -3,6 +3,7 @@ import {
   createInitialThreadPaneDocument,
   migrateThreadPaneDocument,
   type ThreadPaneDocument,
+  type ThreadPaneDocumentFailure,
   type ThreadPaneDocumentV1,
   type ThreadPaneId,
   type ThreadSplitId,
@@ -22,7 +23,11 @@ export interface ThreadMultiplexerStore {
     readonly threadRef: ScopedThreadRef;
     readonly seedSurface: ThreadSurfaceDescriptor | null;
   }) => ThreadPaneDocument;
-  readonly put: (document: ThreadPaneDocument | ThreadPaneDocumentV1) => void;
+  readonly put: (
+    document: ThreadPaneDocument | ThreadPaneDocumentV1,
+  ) =>
+    | { readonly ok: true; readonly document: ThreadPaneDocument }
+    | { readonly ok: false; readonly failure: ThreadPaneDocumentFailure };
   readonly activateThread: (threadRef: ScopedThreadRef | null) => void;
   readonly selectThreadDocument: (threadRef: ScopedThreadRef) => ThreadPaneDocument | null;
   readonly listProjectDocuments: (
@@ -80,11 +85,13 @@ export function createThreadMultiplexerStore(): ThreadMultiplexerStore {
     },
     put: (input) => {
       const migrated = migrateThreadPaneDocument(input);
-      if (!migrated.ok) throw new Error(`Invalid thread pane document: ${migrated.failure}`);
+      if (!migrated.ok) return migrated;
       const document = migrated.document;
       const key = threadKey(document.threadRef);
-      if (snapshot.documents[key] === document) return;
-      publish({ ...snapshot, documents: { ...snapshot.documents, [key]: document } });
+      if (snapshot.documents[key] !== document) {
+        publish({ ...snapshot, documents: { ...snapshot.documents, [key]: document } });
+      }
+      return { ok: true, document };
     },
     activateThread: (activeThreadRef) =>
       publish(

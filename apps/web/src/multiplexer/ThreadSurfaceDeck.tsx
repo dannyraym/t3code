@@ -2,20 +2,25 @@ import { memo, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } 
 import { cn } from "~/lib/utils";
 import type { ThreadPaneScene } from "./threadPaneGeometry";
 import type {
+  ThreadPaneDirection,
   ThreadPaneDocument,
   ThreadPaneId,
+  ThreadSplitId,
   ThreadSurfaceDescriptor,
 } from "./threadPaneDocument";
 import type { PaneTransitionPresenter } from "./paneTransitionPresenter";
 import type { ThreadPresenterRegistry } from "./threadPresenterRegistry";
 import type { ThreadPresenterLease } from "./threadPresenterRegistry";
 import { recordThreadPresenterMount } from "./threadMultiplexerDiagnostics";
+import { ThreadPaneGutterView } from "./ThreadPaneGutterView";
+import type { ThreadPaneResizeController } from "./threadPaneResizeController";
 
 export interface ThreadSurfaceDeckProps {
   readonly document: ThreadPaneDocument;
   readonly scene: ThreadPaneScene;
   readonly presenterRegistry: ThreadPresenterRegistry;
   readonly transitions: PaneTransitionPresenter;
+  readonly resizeController: ThreadPaneResizeController;
   readonly agentSurface: ReactNode;
   readonly renderSurface: (
     surface: ThreadSurfaceDescriptor,
@@ -26,6 +31,9 @@ export interface ThreadSurfaceDeckProps {
     root: HTMLElement,
   ) => boolean | Promise<boolean>;
   readonly onActivate: (paneId: ThreadPaneId) => void;
+  readonly onRatioCommit: (splitId: ThreadSplitId, ratio: number) => void;
+  readonly onResizeDirection: (direction: ThreadPaneDirection) => void;
+  readonly onScroll: (deltaPx: number) => void;
 }
 
 interface HostProps extends Omit<ThreadSurfaceDeckProps, "document" | "scene"> {
@@ -54,6 +62,7 @@ const ThreadSurfaceHost = memo(function ThreadSurfaceHost({
   onActivate,
 }: HostProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
   const leaseRef = useRef<ThreadPresenterLease | null>(null);
   useEffect(() => {
     const claimed = presenterRegistry.claim({ threadRef, paneId, surface });
@@ -85,7 +94,10 @@ const ThreadSurfaceHost = memo(function ThreadSurfaceHost({
     <div
       ref={(node) => {
         rootRef.current = node;
-        transitions.register(paneId, node);
+        transitions.register(
+          paneId,
+          node && feedbackRef.current ? { geometry: node, feedback: feedbackRef.current } : null,
+        );
       }}
       tabIndex={-1}
       aria-label={`${surface.resource.kind} pane`}
@@ -96,11 +108,8 @@ const ThreadSurfaceHost = memo(function ThreadSurfaceHost({
       data-visible={visible ? "true" : "false"}
       className={cn(
         "absolute min-h-0 min-w-0 overflow-hidden bg-background outline-none",
-        "transition-[left,top,width,height,opacity] duration-150 ease-out motion-reduce:transition-none",
-        active && "z-20 ring-1 ring-inset ring-accent-foreground/60",
-        !active && "z-10 border border-border/70",
+        active ? "z-20" : "z-10",
         !visible && "pointer-events-none opacity-0",
-        "data-[blocked=true]:ring-2 data-[blocked=true]:ring-destructive/70",
       )}
       style={style}
       onPointerDownCapture={() => onActivate(paneId)}
@@ -110,14 +119,49 @@ const ThreadSurfaceHost = memo(function ThreadSurfaceHost({
         }
       }}
     >
-      {body}
+      <div
+        ref={(node) => {
+          feedbackRef.current = node;
+          transitions.register(
+            paneId,
+            rootRef.current && node ? { geometry: rootRef.current, feedback: node } : null,
+          );
+        }}
+        className={cn(
+          "size-full overflow-hidden outline outline-1 -outline-offset-1",
+          active ? "outline-accent-foreground/60" : "outline-border/70",
+        )}
+      >
+        {body}
+      </div>
     </div>
   );
 });
 
 export function ThreadSurfaceDeck(props: ThreadSurfaceDeckProps) {
+  const wheelRef = useRef({ delta: 0, frame: 0 });
+  useEffect(
+    () => () => {
+      if (wheelRef.current.frame) cancelAnimationFrame(wheelRef.current.frame);
+    },
+    [],
+  );
   return (
-    <div className="absolute inset-0 overflow-hidden" data-thread-multiplexer-deck>
+    <div
+      className="absolute inset-0 overflow-hidden"
+      data-thread-multiplexer-deck
+      onWheel={(event) => {
+        if (props.document.layoutPolicy !== "scrolling-tape") return;
+        wheelRef.current.delta +=
+          Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+        if (wheelRef.current.frame) return;
+        wheelRef.current.frame = requestAnimationFrame(() => {
+          const delta = wheelRef.current.delta;
+          wheelRef.current = { delta: 0, frame: 0 };
+          props.onScroll(delta);
+        });
+      }}
+    >
       {props.scene.items.map((item) => {
         const surface = props.document.surfaces.find((entry) => entry.id === item.surfaceId);
         if (!surface) return null;
@@ -132,14 +176,23 @@ export function ThreadSurfaceDeck(props: ThreadSurfaceDeckProps) {
             visible={item.visible}
             layoutKey={`${item.rect.x}:${item.rect.y}:${item.rect.width}:${item.rect.height}:${item.visible}`}
             style={{
-              left: `${item.rect.x * 100}%`,
-              top: `${item.rect.y * 100}%`,
-              width: `${item.rect.width * 100}%`,
-              height: `${item.rect.height * 100}%`,
+              left: item.rect.x,
+              top: item.rect.y,
+              width: item.rect.width,
+              height: item.rect.height,
             }}
           />
         );
       })}
+      {props.scene.gutters.map((gutter) => (
+        <ThreadPaneGutterView
+          key={gutter.splitId}
+          gutter={gutter}
+          controller={props.resizeController}
+          onCommit={props.onRatioCommit}
+          onResizeDirection={props.onResizeDirection}
+        />
+      ))}
     </div>
   );
 }

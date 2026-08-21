@@ -1,7 +1,11 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { fixedThreadPaneDirection, threadPaneRequestForCommand } from "./threadPaneCommandCatalog";
+import {
+  fixedThreadPaneDirection,
+  threadPaneRequestForCommand,
+  THREAD_PANE_COMMANDS,
+} from "./threadPaneCommandCatalog";
 import { projectThreadPaneScene } from "./threadPaneGeometry";
 import { applyThreadPaneOperation } from "./threadPaneLayoutTransform";
 import {
@@ -62,6 +66,11 @@ function place(
 
 describe("thread pane foundation", () => {
   it("maps every acceptance command into the serializable action path", () => {
+    for (const descriptor of THREAD_PANE_COMMANDS) {
+      expect(threadPaneRequestForCommand(descriptor.command)).toEqual(descriptor.request);
+      expect(JSON.parse(JSON.stringify(descriptor.request))).toEqual(descriptor.request);
+      expect(descriptor.title.length).toBeGreaterThan(0);
+    }
     expect(threadPaneRequestForCommand("pane.splitTerminal")).toEqual({
       id: "pane.open-surface",
       input: { kind: "terminal", intent: "auto" },
@@ -78,11 +87,11 @@ describe("thread pane foundation", () => {
     expect(threadPaneRequestForCommand("pane.close")?.id).toBe("pane.close");
     expect(threadPaneRequestForCommand("pane.resizeGrow")).toEqual({
       id: "pane.resize-direction",
-      input: { direction: "right", delta: 0.05 },
+      input: { direction: "right" },
     });
     expect(threadPaneRequestForCommand("pane.resizeShrink")).toEqual({
       id: "pane.resize-direction",
-      input: { direction: "left", delta: 0.05 },
+      input: { direction: "left" },
     });
   });
 
@@ -244,6 +253,27 @@ describe("thread pane foundation", () => {
     expect(threadPaneLeaves(store.selectThreadDocument(second)!.root)).toHaveLength(1);
   });
 
+  it("round-trips the exact V2 workspace state across thread activation", () => {
+    const store = createThreadMultiplexerStore();
+    let document = place(initial(), surface("terminal", "term-restore"), "terminal-restore");
+    document = {
+      ...document,
+      layoutPolicy: "scrolling-tape",
+      settings: { innerGapPx: 13, outerGapPx: 5 },
+      scrollingOffsetPx: 44,
+      activePaneId: pane("terminal-restore"),
+    };
+    expect(store.put(document)).toEqual({ ok: true, document });
+    const second = scopeThreadRef(environmentId, ThreadId.make("thread-restore-other"));
+    store.ensureThread({ projectRef, threadRef: second, seedSurface: null });
+    store.activateThread(second);
+    store.activateThread(threadRef);
+    expect(store.selectThreadDocument(threadRef)).toEqual(document);
+    expect(threadPaneLeaves(store.selectThreadDocument(threadRef)!.root)).toEqual(
+      threadPaneLeaves(document.root),
+    );
+  });
+
   it("borrows one existing resource only when a thread document is first seeded", () => {
     const store = createThreadMultiplexerStore();
     const borrowed = { ...surface("terminal", "term-existing"), closePolicy: "detach" as const };
@@ -266,7 +296,7 @@ describe("thread pane foundation", () => {
       { id: "pane.zoom-toggle", input: {} },
       { id: "pane.reparent-direction", input: { direction: "right" } },
       { id: "pane.close", input: {} },
-      { id: "pane.resize-direction", input: { direction: "right", delta: 0.05 } },
+      { id: "pane.resize-direction", input: { direction: "right" } },
       { id: "thread.activate-relative", input: { direction: "next" } },
     ] as const;
     for (const request of requests) {

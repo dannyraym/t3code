@@ -35,6 +35,8 @@ export interface ThreadPaneGutter {
   readonly ratio: number;
   readonly minimumRatio: number;
   readonly maximumRatio: number;
+  /** Governing split span; kept separate from the minimum 8px hit target. */
+  readonly spanPx: number;
 }
 
 export interface ThreadPaneScene {
@@ -94,6 +96,7 @@ export function projectThreadPaneScene(
       ratio: split.ratio,
       minimumRatio: 0.15,
       maximumRatio: 0.85,
+      spanPx: split.axis === "x" ? split.rect.width : split.rect.height,
     };
   });
   return {
