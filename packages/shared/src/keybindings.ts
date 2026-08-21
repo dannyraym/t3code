@@ -44,6 +44,10 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
   { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
   { key: "mod+o", command: "editor.openFavorite" },
+  { key: "mod+alt+w", command: "workspace.toggle" },
+  { key: "mod+alt+l", command: "workspace.splitRight", when: "workspaceMode" },
+  { key: "mod+alt+j", command: "workspace.splitDown", when: "workspaceMode" },
+  { key: "mod+alt+x", command: "workspace.closePane", when: "workspaceMode" },
   { key: "mod+shift+[", command: "thread.previous" },
   { key: "mod+shift+]", command: "thread.next" },
   ...THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({

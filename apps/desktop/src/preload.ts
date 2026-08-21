@@ -3,6 +3,7 @@ import type {
   DesktopPreviewPointerEvent,
   DesktopPreviewRecordingFrame,
   DesktopPreviewTabState,
+  DesktopWorkspaceShortcutEvent,
 } from "@t3tools/contracts";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer } from "electron";
@@ -162,6 +163,18 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.UPDATE_STATE_CHANNEL, wrappedListener);
     };
   },
+  workspace: {
+    setMode: (input) => ipcRenderer.invoke(IpcChannels.WORKSPACE_SET_MODE_CHANNEL, input),
+    onShortcut: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, shortcut: unknown) => {
+        if (typeof shortcut !== "object" || shortcut === null) return;
+        listener(shortcut as DesktopWorkspaceShortcutEvent);
+      };
+      ipcRenderer.on(IpcChannels.WORKSPACE_SHORTCUT_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.WORKSPACE_SHORTCUT_CHANNEL, wrappedListener);
+    },
+  },
   preview: {
     createTab: (tabId, defaults) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_CREATE_TAB_CHANNEL, {
@@ -172,6 +185,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     closeTab: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_CLOSE_TAB_CHANNEL, { tabId }),
     registerWebview: (tabId, webContentsId) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_REGISTER_WEBVIEW_CHANNEL, { tabId, webContentsId }),
+    focusTab: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_FOCUS_TAB_CHANNEL, { tabId }),
     navigate: (tabId, url) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_NAVIGATE_CHANNEL, { tabId, url }),
     goBack: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_GO_BACK_CHANNEL, { tabId }),

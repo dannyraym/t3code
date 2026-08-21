@@ -18,6 +18,7 @@ import {
   DesktopPreviewCreateTabInputSchema,
   DesktopPreviewTabInputSchema,
   DesktopPreviewWebviewConfigSchema,
+  DesktopWorkspaceModeInput,
   PreviewAnnotationSubmissionResultSchema,
   PreviewAutomationSnapshot,
   PreviewAutomationStatus,
@@ -45,6 +46,9 @@ export const installPreviewEventForwarding = Effect.fn(
   );
   yield* manager.subscribePointerEvents((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_POINTER_EVENT_CHANNEL, event),
+  );
+  yield* manager.subscribeWorkspaceShortcuts((event) =>
+    electronWindow.sendAll(IpcChannels.WORKSPACE_SHORTCUT_CHANNEL, event),
   );
 });
 
@@ -79,6 +83,26 @@ export const registerWebview = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.preview.registerWebview")(function* ({ tabId, webContentsId }) {
     const manager = yield* PreviewManager.PreviewManager;
     yield* manager.registerWebview(tabId, webContentsId);
+  }),
+});
+
+export const focusTab = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_FOCUS_TAB_CHANNEL,
+  payload: DesktopPreviewTabInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.focusTab")(function* ({ tabId }) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.focusTab(tabId);
+  }),
+});
+
+export const setWorkspaceMode = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WORKSPACE_SET_MODE_CHANNEL,
+  payload: DesktopWorkspaceModeInput,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.workspace.setMode")(function* (input) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.setWorkspaceMode(input);
   }),
 });
 
@@ -373,6 +397,8 @@ export const methods = [
   createTab,
   closeTab,
   registerWebview,
+  focusTab,
+  setWorkspaceMode,
   navigate,
   goBack,
   goForward,

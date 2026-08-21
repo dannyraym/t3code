@@ -326,6 +326,7 @@ interface TerminalViewportProps {
   resizeEpoch: number;
   drawerHeight: number;
   keybindings: ResolvedKeybindingsConfig;
+  focusHandle?: { current: (() => void) | null };
 }
 
 interface TerminalLaunchLocation {
@@ -350,6 +351,7 @@ export function TerminalViewport({
   resizeEpoch,
   drawerHeight,
   keybindings,
+  focusHandle,
 }: TerminalViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<GhosttyTerminalSurface | null>(null);
@@ -378,6 +380,14 @@ export function TerminalViewport({
   // cannot be mistaken for the active flow.
   const openSelectionMenuRequestIdRef = useRef<number | null>(null);
   const selectionActionTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!autoFocus || !focusHandle) return;
+    const focus = () => terminalRef.current?.focus();
+    focusHandle.current = focus;
+    return () => {
+      if (focusHandle.current === focus) focusHandle.current = null;
+    };
+  }, [autoFocus, focusHandle]);
   const keybindingsRef = useRef(keybindings);
   const runtimeEnvKey = useMemo(() => runtimeEnvSignature(runtimeEnv), [runtimeEnv]);
   const handleSessionExited = useEffectEvent(() => {
@@ -1013,6 +1023,7 @@ interface ThreadTerminalDrawerProps {
   terminalLabelsById?: ReadonlyMap<string, string>;
   /** Prefer per-session launch locations when the server already knows a terminal. */
   terminalLaunchLocationsById?: ReadonlyMap<string, TerminalLaunchLocation>;
+  focusHandle?: { current: (() => void) | null };
 }
 
 interface TerminalActionButtonProps {
@@ -1072,6 +1083,7 @@ export default function ThreadTerminalDrawer({
   keybindings,
   terminalLabelsById,
   terminalLaunchLocationsById,
+  focusHandle,
 }: ThreadTerminalDrawerProps) {
   const isPanel = mode === "panel";
   const [advancedTypography] = useLocalStorage(
@@ -1544,6 +1556,7 @@ export default function ThreadTerminalDrawer({
                           resizeEpoch={resizeEpoch}
                           drawerHeight={drawerHeight}
                           keybindings={keybindings}
+                          focusHandle={focusHandle}
                         />
                       </div>
                     </div>
@@ -1573,6 +1586,7 @@ export default function ThreadTerminalDrawer({
                   resizeEpoch={resizeEpoch}
                   drawerHeight={drawerHeight}
                   keybindings={keybindings}
+                  focusHandle={focusHandle}
                 />
               </div>
             )}

@@ -39,6 +39,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   LinkIcon,
+  LayoutGridIcon,
   MessageSquareIcon,
   PaletteIcon,
   ServerIcon,
@@ -55,6 +56,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -89,6 +91,11 @@ import {
   resolveProjectPathForDispatch,
 } from "../lib/projectPaths";
 import { onOpenCommandPalette } from "../commandPaletteBus";
+import {
+  getWorkspaceCommandSnapshot,
+  requestWorkspaceCommand,
+  subscribeWorkspaceCommandSnapshot,
+} from "../workspace/workspaceCommandBus";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
@@ -564,6 +571,11 @@ function OpenCommandPaletteDialog(props: {
   readonly openOverlayMode: (mode: SearchOverlayMode) => void;
   readonly clearOpenIntent: () => void;
 }) {
+  const workspaceCommands = useSyncExternalStore(
+    subscribeWorkspaceCommandSnapshot,
+    getWorkspaceCommandSnapshot,
+    getWorkspaceCommandSnapshot,
+  );
   const navigate = useNavigate();
   const { clearOpenIntent, openIntent, openOverlayMode, setOpen } = props;
   const [query, setQuery] = useState("");
@@ -1487,6 +1499,59 @@ function OpenCommandPaletteDialog(props: {
   ]);
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+
+  if (workspaceCommands.available) {
+    actionItems.push({
+      kind: "action",
+      value: "action:workspace-toggle",
+      searchTerms: ["workspace", "multiplexer", "panes", "hyprland", "layout"],
+      title: workspaceCommands.active ? "Exit workspace" : "Enter workspace",
+      icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "workspace.toggle",
+      run: () =>
+        requestWorkspaceCommand({ id: "workspace.mode.toggle", input: {} }, "command-palette"),
+    });
+    if (workspaceCommands.active) {
+      actionItems.push(
+        {
+          kind: "action",
+          value: "action:workspace-split-right",
+          searchTerms: ["workspace", "split", "pane", "right"],
+          title: "Split workspace pane right",
+          icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+          shortcutCommand: "workspace.splitRight",
+          run: () =>
+            requestWorkspaceCommand(
+              { id: "workspace.pane.split", input: { axis: "x" } },
+              "command-palette",
+            ),
+        },
+        {
+          kind: "action",
+          value: "action:workspace-split-down",
+          searchTerms: ["workspace", "split", "pane", "down"],
+          title: "Split workspace pane down",
+          icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+          shortcutCommand: "workspace.splitDown",
+          run: () =>
+            requestWorkspaceCommand(
+              { id: "workspace.pane.split", input: { axis: "y" } },
+              "command-palette",
+            ),
+        },
+        {
+          kind: "action",
+          value: "action:workspace-close-pane",
+          searchTerms: ["workspace", "close", "pane"],
+          title: "Close workspace pane",
+          icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+          shortcutCommand: "workspace.closePane",
+          run: () =>
+            requestWorkspaceCommand({ id: "workspace.pane.close", input: {} }, "command-palette"),
+        },
+      );
+    }
+  }
 
   if (projects.length > 0) {
     const activeProjectTitle =

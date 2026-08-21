@@ -58,6 +58,64 @@ describe("isPreviewRefreshShortcut", () => {
   });
 });
 
+describe("matchWorkspaceShortcut", () => {
+  const input = (overrides: Partial<Electron.Input> = {}) =>
+    ({
+      type: "keyDown",
+      key: "h",
+      meta: false,
+      control: true,
+      shift: false,
+      alt: false,
+      ...overrides,
+    }) as Electron.Input;
+  const shortcut = {
+    key: "w",
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: true,
+    modKey: true,
+  };
+
+  it("intercepts exact Ctrl+H/J/K/L only while workspace mode is active", () => {
+    const mode = { active: true, bindings: [] };
+    expect(PreviewManager.matchWorkspaceShortcut(input(), mode, true)).toEqual({
+      kind: "direction",
+      direction: "left",
+    });
+    expect(PreviewManager.matchWorkspaceShortcut(input({ key: "l" }), mode, true)).toEqual({
+      kind: "direction",
+      direction: "right",
+    });
+    expect(PreviewManager.matchWorkspaceShortcut(input({ alt: true }), mode, true)).toBeNull();
+    expect(
+      PreviewManager.matchWorkspaceShortcut(input(), { ...mode, active: false }, true),
+    ).toBeNull();
+  });
+
+  it("matches the configured toggle in plain mode without collapsing Alt into mod+W", () => {
+    const mode = {
+      active: false,
+      bindings: [{ command: "workspace.toggle" as const, shortcut }],
+    };
+    expect(
+      PreviewManager.matchWorkspaceShortcut(
+        input({ key: "w", meta: true, control: false, alt: true }),
+        mode,
+        true,
+      ),
+    ).toEqual({ kind: "command", command: "workspace.toggle" });
+    expect(
+      PreviewManager.matchWorkspaceShortcut(
+        input({ key: "w", meta: true, control: false, alt: false }),
+        mode,
+        true,
+      ),
+    ).toBeNull();
+  });
+});
+
 const {
   browserWindowConstructor,
   createFromPath,

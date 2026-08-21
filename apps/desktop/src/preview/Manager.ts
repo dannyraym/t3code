@@ -17,6 +17,8 @@ import type {
   DesktopPreviewRecordingFrame,
   DesktopPreviewScreenshotArtifact,
   DesktopPreviewTabDefaults,
+  DesktopWorkspaceModeInput,
+  DesktopWorkspaceShortcutEvent,
   PreviewAutomationClickInput,
   PreviewAutomationActionEvent,
   PreviewAutomationConsoleEntry,
@@ -412,6 +414,7 @@ interface BrowserDiagnostics {
 }
 
 type PointerEventListener = (event: DesktopPreviewPointerEvent) => Effect.Effect<void>;
+type WorkspaceShortcutListener = (event: DesktopWorkspaceShortcutEvent) => Effect.Effect<void>;
 
 interface ExpectedAgentInput {
   readonly signal: PreviewInputSignal;
@@ -423,16 +426,51 @@ const APP_FORWARDED_SHORTCUTS: ReadonlyArray<{
   meta: boolean;
   shift: boolean;
   control: boolean;
+  alt: boolean;
 }> = Object.freeze([
   // mod+shift+J → preview.toggle
-  { key: "j", meta: true, shift: true, control: false },
+  { key: "j", meta: true, shift: true, control: false, alt: false },
   // mod+K → command palette
-  { key: "k", meta: true, shift: false, control: false },
+  { key: "k", meta: true, shift: false, control: false, alt: false },
   // mod+, → settings (macOS convention)
-  { key: ",", meta: true, shift: false, control: false },
+  { key: ",", meta: true, shift: false, control: false, alt: false },
   // mod+W → close tab/panel
-  { key: "w", meta: true, shift: false, control: false },
+  { key: "w", meta: true, shift: false, control: false, alt: false },
 ]);
+
+export function matchWorkspaceShortcut(
+  input: Pick<Electron.Input, "type" | "key" | "meta" | "shift" | "control" | "alt">,
+  mode: DesktopWorkspaceModeInput,
+  isMac: boolean,
+):
+  | Omit<Extract<DesktopWorkspaceShortcutEvent, { kind: "direction" }>, "tabId">
+  | Omit<Extract<DesktopWorkspaceShortcutEvent, { kind: "command" }>, "tabId">
+  | null {
+  if (input.type !== "keyDown") return null;
+  const key = input.key.toLowerCase();
+  if (mode.active && input.control && !input.meta && !input.shift && !input.alt) {
+    const direction = { h: "left", j: "down", k: "up", l: "right" } as const;
+    const matchedDirection = direction[key as keyof typeof direction];
+    if (matchedDirection) return { kind: "direction", direction: matchedDirection };
+  }
+
+  for (const binding of mode.bindings) {
+    if (!mode.active && binding.command !== "workspace.toggle") continue;
+    const shortcut = binding.shortcut;
+    const expectedMeta = shortcut.metaKey || (shortcut.modKey && isMac);
+    const expectedControl = shortcut.ctrlKey || (shortcut.modKey && !isMac);
+    if (
+      shortcut.key === key &&
+      input.meta === expectedMeta &&
+      input.control === expectedControl &&
+      input.shift === shortcut.shiftKey &&
+      input.alt === shortcut.altKey
+    ) {
+      return { kind: "command", command: binding.command };
+    }
+  }
+  return null;
+}
 
 export const isPreviewRefreshShortcut = (input: Electron.Input): boolean =>
   input.type === "keyDown" &&
@@ -503,6 +541,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const recordingFrameListenersRef = yield* Ref.make<ReadonlySet<RecordingFrameListener>>(
     new Set(),
   );
+  const workspaceShortcutListenersRef = yield* Ref.make<ReadonlySet<WorkspaceShortcutListener>>(
+    new Set(),
+  );
   const pickSessionsRef = yield* Ref.make<ReadonlyMap<string, PickSession>>(new Map());
   const controlSessionsRef = yield* SynchronizedRef.make<
     ReadonlyMap<number, BrowserControlSession>
@@ -528,6 +569,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const closingTabIdsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
   let frameCaptureWindowOpen = true;
   let currentMainWindow: BrowserWindow | undefined;
+  let currentWorkspaceMode: DesktopWorkspaceModeInput = { active: false, bindings: [] };
   let mainWindowCleanupFiber: Fiber.Fiber<void, never> | undefined;
   const tabLifecycleLocks = new Map<
     string,
@@ -1364,7 +1406,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         shortcut.key.toLowerCase() === input.key.toLowerCase() &&
         shortcut.meta === input.meta &&
         shortcut.shift === input.shift &&
-        shortcut.control === input.control,
+        shortcut.control === input.control &&
+        shortcut.alt === input.alt,
     );
 
   const computeNavStatus = (wc: Electron.WebContents): PreviewNavStatus => {
@@ -1662,6 +1705,24 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       });
     });
     const beforeInput = (event: Electron.Event, input: Electron.Input): void => {
+      const workspaceShortcut = matchWorkspaceShortcut(
+        input,
+        currentWorkspaceMode,
+        hostPlatform === "darwin",
+      );
+      if (workspaceShortcut) {
+        event.preventDefault();
+        runFork(
+          Ref.get(workspaceShortcutListenersRef).pipe(
+            Effect.flatMap((listeners) =>
+              Effect.forEach(listeners, (listener) => listener({ ...workspaceShortcut, tabId }), {
+                discard: true,
+              }),
+            ),
+          ),
+        );
+        return;
+      }
       if (isPreviewRefreshShortcut(input)) {
         event.preventDefault();
         runFork(
@@ -3436,6 +3497,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     );
   });
 
+  const focusTab = Effect.fn("PreviewManager.focusTab")(function* (tabId: string) {
+    const wc = yield* requireWebContents(tabId);
+    yield* attempt({ operation: "focusTab", tabId, webContentsId: wc.id }, () => wc.focus());
+  });
+
   const performAutomationPress = Effect.fn("PreviewManager.performAutomationPress")(function* (
     tabId: string,
     wc: Electron.WebContents,
@@ -3709,6 +3775,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         Ref.set(expectedAgentInputsRef, new Map()),
         Ref.set(pointerEventListenersRef, new Set()),
         Ref.set(recordingFrameListenersRef, new Set()),
+        Ref.set(workspaceShortcutListenersRef, new Set()),
       ],
       { discard: true },
     );
@@ -3730,6 +3797,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     closeTab,
     copyArtifactToClipboard,
     createTab,
+    focusTab,
     goBack,
     goForward,
     hardReload,
@@ -3747,6 +3815,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     setAudioMuted,
     setColorScheme,
     setMainWindow,
+    setWorkspaceMode: (mode: DesktopWorkspaceModeInput) =>
+      Effect.sync(() => {
+        currentWorkspaceMode = mode;
+      }),
     startRecording,
     closePictureInPicture,
     stopRecording,
@@ -3755,6 +3827,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     subscribeRecordingFrames: (listener: RecordingFrameListener) =>
       subscribe(recordingFrameListenersRef, listener),
     subscribeStateChanges: (listener: Listener) => subscribe(listenersRef, listener),
+    subscribeWorkspaceShortcuts: (listener: WorkspaceShortcutListener) =>
+      subscribe(workspaceShortcutListenersRef, listener),
     zoomIn: (tabId: string) => applyZoom(tabId, (current) => nextZoomLevel(current, "in")),
     zoomOut: (tabId: string) => applyZoom(tabId, (current) => nextZoomLevel(current, "out")),
   };
@@ -4043,6 +4117,8 @@ export class PreviewManager extends Context.Service<
       tabId: string,
       webContentsId: number,
     ) => Effect.Effect<void, PreviewManagerError>;
+    readonly focusTab: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
+    readonly setWorkspaceMode: (mode: DesktopWorkspaceModeInput) => Effect.Effect<void>;
     readonly navigate: (tabId: string, url: string) => Effect.Effect<void, PreviewManagerError>;
     readonly goBack: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
     readonly goForward: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
@@ -4124,6 +4200,9 @@ export class PreviewManager extends Context.Service<
     readonly subscribeRecordingFrames: (
       listener: RecordingFrameListener,
     ) => Effect.Effect<void, never, Scope.Scope>;
+    readonly subscribeWorkspaceShortcuts: (
+      listener: WorkspaceShortcutListener,
+    ) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("@t3tools/desktop/preview/Manager/PreviewManager") {}
 
@@ -4150,6 +4229,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     createTab: operations.createTab,
     closeTab: operations.closeTab,
     registerWebview: operations.registerWebview,
+    focusTab: operations.focusTab,
+    setWorkspaceMode: operations.setWorkspaceMode,
     navigate: operations.navigate,
     goBack: operations.goBack,
     goForward: operations.goForward,
@@ -4209,6 +4290,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     subscribeStateChanges: operations.subscribeStateChanges,
     subscribePointerEvents: operations.subscribePointerEvents,
     subscribeRecordingFrames: operations.subscribeRecordingFrames,
+    subscribeWorkspaceShortcuts: operations.subscribeWorkspaceShortcuts,
   });
 }).pipe(Effect.withSpan("PreviewManager.make"));
 

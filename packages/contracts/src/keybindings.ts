@@ -34,6 +34,14 @@ export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
 export type ModelPickerJumpKeybindingCommand =
   (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
 
+export const WORKSPACE_KEYBINDING_COMMANDS = [
+  "workspace.toggle",
+  "workspace.splitRight",
+  "workspace.splitDown",
+  "workspace.closePane",
+] as const;
+export type WorkspaceKeybindingCommand = (typeof WORKSPACE_KEYBINDING_COMMANDS)[number];
+
 export const THREAD_KEYBINDING_COMMANDS = [
   "thread.previous",
   "thread.next",
@@ -71,6 +79,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "chat.new",
   "chat.newLocal",
   "editor.openFavorite",
+  ...WORKSPACE_KEYBINDING_COMMANDS,
   ...MODEL_PICKER_KEYBINDING_COMMANDS,
   ...THREAD_KEYBINDING_COMMANDS,
 ] as const;

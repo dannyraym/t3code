@@ -32,10 +32,11 @@ export interface ShortcutMatchContext {
   terminalOpen: boolean;
   previewFocus: boolean;
   previewOpen: boolean;
+  workspaceMode: boolean;
   [key: string]: boolean;
 }
 
-interface ShortcutMatchOptions {
+export interface ShortcutMatchOptions {
   platform?: string;
   context?: Partial<ShortcutMatchContext>;
 }
@@ -126,6 +127,7 @@ function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatc
     terminalOpen: false,
     previewFocus: false,
     previewOpen: false,
+    workspaceMode: false,
     ...options?.context,
   };
 }

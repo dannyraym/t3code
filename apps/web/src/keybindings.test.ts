@@ -140,6 +140,12 @@ const DEFAULT_BINDINGS = compile([
   { shortcut: modShortcut("o", { shiftKey: true }), command: "chat.new" },
   { shortcut: modShortcut("n", { shiftKey: true }), command: "chat.newLocal" },
   { shortcut: modShortcut("o"), command: "editor.openFavorite" },
+  { shortcut: modShortcut("w", { altKey: true }), command: "workspace.toggle" },
+  {
+    shortcut: modShortcut("l", { altKey: true }),
+    command: "workspace.splitRight",
+    whenAst: whenIdentifier("workspaceMode"),
+  },
   { shortcut: modShortcut("[", { shiftKey: true }), command: "thread.previous" },
   { shortcut: modShortcut("]", { shiftKey: true }), command: "thread.next" },
   { shortcut: modShortcut("1"), command: "thread.jump.1" },
@@ -533,6 +539,28 @@ describe("chat/editor shortcuts", () => {
         context: { terminalFocus: true },
       }),
       "commandPalette.toggle",
+    );
+  });
+
+  it("matches workspace commands without changing the resolver call shape", () => {
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: "w", metaKey: true, altKey: true }), DEFAULT_BINDINGS, {
+        platform: "MacIntel",
+      }),
+      "workspace.toggle",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: "l", metaKey: true, altKey: true }), DEFAULT_BINDINGS, {
+        platform: "MacIntel",
+        context: { workspaceMode: true },
+      }),
+      "workspace.splitRight",
+    );
+    assert.notStrictEqual(
+      resolveShortcutCommand(event({ key: "l", metaKey: true, altKey: true }), DEFAULT_BINDINGS, {
+        platform: "MacIntel",
+      }),
+      "workspace.splitRight",
     );
   });
 

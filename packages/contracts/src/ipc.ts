@@ -101,6 +101,41 @@ import type {
   SourceControlRepositoryInfo,
   SourceControlRepositoryLookupInput,
 } from "./sourceControl.ts";
+import { KeybindingShortcut, WORKSPACE_KEYBINDING_COMMANDS } from "./keybindings.ts";
+
+export const DesktopWorkspaceDirection = Schema.Literals(["left", "down", "up", "right"]);
+export type DesktopWorkspaceDirection = typeof DesktopWorkspaceDirection.Type;
+
+export const DesktopWorkspaceBinding = Schema.Struct({
+  command: Schema.Literals(WORKSPACE_KEYBINDING_COMMANDS),
+  shortcut: KeybindingShortcut,
+});
+export type DesktopWorkspaceBinding = typeof DesktopWorkspaceBinding.Type;
+
+export const DesktopWorkspaceModeInput = Schema.Struct({
+  active: Schema.Boolean,
+  bindings: Schema.Array(DesktopWorkspaceBinding),
+});
+export type DesktopWorkspaceModeInput = typeof DesktopWorkspaceModeInput.Type;
+
+export const DesktopWorkspaceShortcutEvent = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("direction"),
+    tabId: Schema.String,
+    direction: DesktopWorkspaceDirection,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("command"),
+    tabId: Schema.String,
+    command: Schema.Literals(WORKSPACE_KEYBINDING_COMMANDS),
+  }),
+]);
+export type DesktopWorkspaceShortcutEvent = typeof DesktopWorkspaceShortcutEvent.Type;
+
+export interface DesktopWorkspaceBridge {
+  readonly setMode: (input: DesktopWorkspaceModeInput) => Promise<void>;
+  readonly onShortcut: (listener: (event: DesktopWorkspaceShortcutEvent) => void) => () => void;
+}
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;
@@ -1143,6 +1178,8 @@ export interface DesktopBridge {
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   installUpdate: () => Promise<DesktopUpdateActionResult>;
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void;
+  /** Desktop-only keyboard bridge for native browser guests in workspace mode. */
+  workspace?: DesktopWorkspaceBridge;
   /**
    * Desktop-only preview surface. Present iff the renderer is hosted by the
    * Electron desktop build; web builds have `preview === undefined`.
@@ -1154,6 +1191,7 @@ export interface DesktopPreviewBridge {
   createTab: (tabId: string, defaults?: DesktopPreviewTabDefaults) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
   registerWebview: (tabId: string, webContentsId: number) => Promise<void>;
+  focusTab: (tabId: string) => Promise<void>;
   navigate: (tabId: string, url: string) => Promise<void>;
   goBack: (tabId: string) => Promise<void>;
   goForward: (tabId: string) => Promise<void>;

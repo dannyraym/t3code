@@ -16,6 +16,7 @@ import {
   type ThreadId,
   type TurnId,
   type KeybindingCommand,
+  WORKSPACE_KEYBINDING_COMMANDS,
   OrchestrationThreadActivity,
   ProviderInteractionMode,
   ProviderDriverKind,
@@ -163,6 +164,22 @@ import {
   foldSubagentActivities,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { DiffWorkerPoolProvider } from "./DiffWorkerPoolProvider";
+import { WorkspaceAgentHost } from "../workspace/WorkspaceAgentHost";
+import { WorkspaceCanvas, workspaceSurfaceId } from "../workspace/WorkspaceCanvas";
+import { createWorkspaceDispatcher } from "../workspace/workspaceDispatcher";
+import { createWorkspaceFocusRegistry } from "../workspace/workspaceFocusRegistry";
+import { createWorkspaceStore } from "../workspace/workspaceStore";
+import { workspaceFixedDirectionFromKeyboardEvent } from "../workspace/workspaceCommandCatalog";
+import {
+  workspaceRequestForCommand,
+  type WorkspaceActionOrigin,
+  type WorkspaceActionRequest,
+} from "../workspace/workspaceAction";
+import {
+  registerWorkspaceCommandSource,
+  updateWorkspaceCommandSnapshot,
+} from "../workspace/workspaceCommandBus";
+import type { WorkspaceSurfaceRef } from "../workspace/workspaceTopology";
 import { BranchToolbar } from "./BranchToolbar";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
@@ -1040,6 +1057,7 @@ interface PersistentThreadTerminalPanelProps {
   splitVerticalShortcutLabel?: string | undefined;
   newShortcutLabel?: string | undefined;
   closeShortcutLabel?: string | undefined;
+  focusHandle?: { current: (() => void) | null };
 }
 
 const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPanel({
@@ -1058,6 +1076,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
   splitVerticalShortcutLabel,
   newShortcutLabel,
   closeShortcutLabel,
+  focusHandle,
 }: PersistentThreadTerminalPanelProps) {
   const draftThread = useComposerDraftStore((store) => store.getDraftThreadByRef(threadRef));
   const serverThread = useThread(threadRef, { waitForShell: draftThread !== null });
@@ -1189,6 +1208,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
       terminalLabelsById={terminalLabelsById}
       terminalLaunchLocationsById={terminalLaunchLocationsById}
       keybindings={keybindings}
+      focusHandle={focusHandle}
     />
   );
 });
@@ -1215,6 +1235,22 @@ function ChatViewContent(props: ChatViewProps) {
     forceExpandedMobileComposer = false,
   } = props;
   const draftId = routeKind === "draft" ? props.draftId : null;
+  const workspaceStoreRef = useRef<ReturnType<typeof createWorkspaceStore> | null>(null);
+  workspaceStoreRef.current ??= createWorkspaceStore();
+  const workspaceStore = workspaceStoreRef.current;
+  const workspaceFocusRegistryRef = useRef<ReturnType<typeof createWorkspaceFocusRegistry> | null>(
+    null,
+  );
+  workspaceFocusRegistryRef.current ??= createWorkspaceFocusRegistry();
+  const workspaceFocusRegistry = workspaceFocusRegistryRef.current;
+  const workspaceDispatcherRef = useRef<ReturnType<typeof createWorkspaceDispatcher> | null>(null);
+  workspaceDispatcherRef.current ??= createWorkspaceDispatcher(
+    workspaceStore,
+    workspaceFocusRegistry,
+  );
+  const workspaceDispatcher = workspaceDispatcherRef.current;
+  const [workspaceMode, setWorkspaceMode] = useState(false);
+  const workspaceTerminalFocusRef = useRef<(() => void) | null>(null);
   const threadSyncPhase = routeKind === "server" ? (props.threadSyncPhase ?? null) : null;
   const threadDetailLoading = threadSyncPhase === "loading";
   const handleNewThread = useNewThreadHandler();
@@ -2666,6 +2702,14 @@ function ChatViewContent(props: ChatViewProps) {
         }),
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const workspaceDesktopBindings = useMemo(
+    () =>
+      WORKSPACE_KEYBINDING_COMMANDS.flatMap((command) => {
+        const binding = keybindings.findLast((entry) => entry.command === command);
+        return binding ? [{ command, shortcut: binding.shortcut }] : [];
+      }),
+    [keybindings],
+  );
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
   // Prefer an instance-id match so a custom Codex instance (e.g.
   // `codex_personal`) surfaces its own status/message in the banner rather
@@ -4779,6 +4823,163 @@ function ChatViewContent(props: ChatViewProps) {
     terminalUiOpenByThreadRef.current[activeThreadKey] = current;
   }, [activeThreadKey, focusComposer, terminalUiState.terminalOpen]);
 
+  const workspaceAvailable = Boolean(
+    isElectron &&
+      window.desktopBridge?.workspace &&
+      activeThreadRef &&
+      activeThreadId &&
+      activeProject &&
+      activeWorkspaceRoot,
+  );
+  const exitWorkspace = useCallback(() => {
+    workspaceStore.exit();
+    setWorkspaceMode(false);
+    focusComposer();
+  }, [focusComposer, workspaceStore]);
+  const enterWorkspace = useCallback(async () => {
+    if (
+      !workspaceAvailable ||
+      !activeThreadRef ||
+      !activeThreadId ||
+      !activeProject ||
+      !activeWorkspaceRoot
+    ) {
+      return;
+    }
+
+    let terminalId =
+      activeRightPanelSurface?.kind === "terminal"
+        ? activeRightPanelSurface.activeTerminalId
+        : terminalUiState.activeTerminalId || DEFAULT_THREAD_TERMINAL_ID;
+    if (!activeKnownTerminalIds.includes(terminalId)) {
+      storeEnsureTerminal(activeThreadRef, terminalId, { active: true });
+      const result = await openTerminal({
+        environmentId,
+        input: {
+          threadId: activeThreadId,
+          terminalId,
+          cwd: activeWorkspaceRoot,
+          ...(activeThreadWorktreePath != null ? { worktreePath: activeThreadWorktreePath } : {}),
+          env: projectScriptRuntimeEnv({
+            project: { cwd: activeProject.workspaceRoot },
+            worktreePath: activeThreadWorktreePath,
+          }),
+        },
+      });
+      if (result._tag === "Failure") terminalId = "";
+    }
+
+    let browserTabId =
+      activeRightPanelSurface?.kind === "preview"
+        ? activeRightPanelSurface.resourceId
+        : activePreviewState.activeTabId;
+    if (!browserTabId && isPreviewSupportedInRuntime()) {
+      await addBrowserSurface({ threadRef: activeThreadRef, openPreview });
+      const createdSurface = selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        activeThreadRef,
+      );
+      browserTabId = createdSurface?.kind === "preview" ? createdSurface.resourceId : null;
+    }
+
+    const activeFile =
+      activeRightPanelSurface?.kind === "file"
+        ? activeRightPanelSurface
+        : rightPanelState.surfaces.findLast((surface) => surface.kind === "file");
+    workspaceStore.enter([
+      { kind: "agent", id: workspaceSurfaceId("agent") },
+      {
+        kind: "terminal",
+        id: workspaceSurfaceId("terminal"),
+        terminalId: terminalId || null,
+      },
+      {
+        kind: "browser",
+        id: workspaceSurfaceId("browser"),
+        tabId: browserTabId,
+      },
+      {
+        kind: "file",
+        id: workspaceSurfaceId("file"),
+        relativePath: activeFile?.kind === "file" ? activeFile.relativePath : null,
+      },
+    ]);
+    setWorkspaceMode(true);
+    window.requestAnimationFrame(focusComposer);
+  }, [
+    activeKnownTerminalIds,
+    activePreviewState.activeTabId,
+    activeProject,
+    activeRightPanelSurface,
+    activeThreadId,
+    activeThreadRef,
+    activeThreadWorktreePath,
+    activeWorkspaceRoot,
+    environmentId,
+    focusComposer,
+    openPreview,
+    openTerminal,
+    rightPanelState.surfaces,
+    storeEnsureTerminal,
+    terminalUiState.activeTerminalId,
+    workspaceAvailable,
+    workspaceStore,
+  ]);
+  const handleWorkspaceAction = useCallback(
+    async (request: WorkspaceActionRequest, origin: WorkspaceActionOrigin) => {
+      if (request.id === "workspace.mode.toggle") {
+        if (workspaceStore.getSnapshot().mode === "workspace") {
+          exitWorkspace();
+        } else {
+          await enterWorkspace();
+        }
+        return;
+      }
+      workspaceDispatcher.dispatch({ origin, request });
+      if (workspaceStore.getSnapshot().mode === "plain") {
+        setWorkspaceMode(false);
+        focusComposer();
+      }
+    },
+    [enterWorkspace, exitWorkspace, focusComposer, workspaceDispatcher, workspaceStore],
+  );
+
+  useEffect(
+    () =>
+      registerWorkspaceCommandSource({
+        snapshot: { available: workspaceAvailable, active: workspaceMode },
+        dispatch: handleWorkspaceAction,
+      }),
+    [handleWorkspaceAction, workspaceAvailable, workspaceMode],
+  );
+  useEffect(() => {
+    updateWorkspaceCommandSnapshot({ available: workspaceAvailable, active: workspaceMode });
+  }, [workspaceAvailable, workspaceMode]);
+  useEffect(() => {
+    const bridge = window.desktopBridge?.workspace;
+    if (!bridge) return;
+    void bridge.setMode({ active: workspaceMode, bindings: workspaceDesktopBindings });
+  }, [workspaceDesktopBindings, workspaceMode]);
+  useEffect(() => {
+    const bridge = window.desktopBridge?.workspace;
+    if (!bridge) return;
+    return bridge.onShortcut((event) => {
+      if (event.kind === "direction") {
+        void handleWorkspaceAction(
+          { id: "workspace.pane.focus-direction", input: { direction: event.direction } },
+          "desktop-browser-guest",
+        );
+        return;
+      }
+      const request = workspaceRequestForCommand(event.command);
+      if (request) void handleWorkspaceAction(request, "desktop-browser-guest");
+    });
+  }, [handleWorkspaceAction]);
+  useEffect(() => {
+    workspaceStore.exit();
+    setWorkspaceMode(false);
+  }, [routeThreadKey, workspaceStore]);
+
   useEffect(() => {
     const handler = (event: globalThis.KeyboardEvent) => {
       if (preventRepeatedTerminalCloseShortcut(event, keybindings)) {
@@ -4792,6 +4993,18 @@ function ChatViewContent(props: ChatViewProps) {
         event.stopPropagation();
         return;
       }
+      const workspaceDirection = workspaceMode
+        ? workspaceFixedDirectionFromKeyboardEvent(event)
+        : null;
+      if (workspaceDirection) {
+        event.preventDefault();
+        event.stopPropagation();
+        void handleWorkspaceAction(
+          { id: "workspace.pane.focus-direction", input: { direction: workspaceDirection } },
+          "keyboard",
+        );
+        return;
+      }
       if (!activeThreadId || isCommandPaletteOpen()) {
         return;
       }
@@ -4803,6 +5016,7 @@ function ChatViewContent(props: ChatViewProps) {
         terminalFocus: terminalFocusOwner !== null,
         terminalOpen: Boolean(terminalUiState.terminalOpen),
         modelPickerOpen: composerRef.current?.isModelPickerOpen() ?? false,
+        workspaceMode,
       };
 
       if (
@@ -4821,6 +5035,14 @@ function ChatViewContent(props: ChatViewProps) {
         context: shortcutContext,
       });
       if (!command) return;
+
+      const workspaceRequest = workspaceRequestForCommand(command);
+      if (workspaceRequest) {
+        event.preventDefault();
+        event.stopPropagation();
+        void handleWorkspaceAction(workspaceRequest, "keyboard");
+        return;
+      }
 
       if (command === "terminal.toggle") {
         event.preventDefault();
@@ -4941,6 +5163,8 @@ function ChatViewContent(props: ChatViewProps) {
     toggleRightPanelMaximized,
     toggleTerminalVisibility,
     composerRef,
+    handleWorkspaceAction,
+    workspaceMode,
   ]);
 
   const onRevertToTurnCount = useCallback(
@@ -6305,6 +6529,139 @@ function ChatViewContent(props: ChatViewProps) {
     ) : null
   ) : null;
 
+  const renderWorkspaceSurface = useCallback(
+    (surface: WorkspaceSurfaceRef) => {
+      if (!activeThreadRef) return null;
+      if (surface.kind === "agent") return null;
+      if (surface.kind === "empty") {
+        return (
+          <div className="flex size-full items-center justify-center text-xs text-muted-foreground">
+            Empty pane
+          </div>
+        );
+      }
+      if (surface.kind === "browser") {
+        if (!surface.tabId) {
+          return (
+            <div className="flex size-full items-center justify-center text-xs text-muted-foreground">
+              Browser unavailable
+            </div>
+          );
+        }
+        return (
+          <Suspense fallback={null}>
+            <PreviewPanel
+              mode="embedded"
+              threadRef={activeThreadRef}
+              tabId={surface.tabId}
+              configuredUrls={configuredPreviewUrls}
+              visible
+              onSendAnnotation={(annotation, image) => {
+                void onSend(undefined, { annotation, image });
+              }}
+            />
+          </Suspense>
+        );
+      }
+      if (surface.kind === "terminal") {
+        if (!surface.terminalId) {
+          return (
+            <div className="flex size-full items-center justify-center text-xs text-muted-foreground">
+              Terminal unavailable
+            </div>
+          );
+        }
+        const terminalSurface: Extract<RightPanelSurface, { kind: "terminal" }> = {
+          id: `terminal:${surface.terminalId}`,
+          kind: "terminal",
+          resourceId: surface.terminalId,
+          terminalIds: [surface.terminalId],
+          activeTerminalId: surface.terminalId,
+        };
+        return (
+          <PersistentThreadTerminalPanel
+            threadRef={activeThreadRef}
+            surface={terminalSurface}
+            launchContext={activeTerminalLaunchContext ?? null}
+            focusRequestId={terminalFocusRequestId}
+            keybindings={keybindings}
+            onAddTerminalContext={addTerminalContextToDraft}
+            onSplitTerminal={splitPanelTerminal}
+            onSplitTerminalVertical={splitPanelTerminalVertical}
+            onNewTerminal={addTerminalSurface}
+            onActiveTerminalChange={activatePanelTerminal}
+            onCloseTerminal={closePanelTerminal}
+            splitShortcutLabel={splitTerminalShortcutLabel ?? undefined}
+            splitVerticalShortcutLabel={splitTerminalVerticalShortcutLabel ?? undefined}
+            newShortcutLabel={newTerminalShortcutLabel ?? undefined}
+            closeShortcutLabel={closeTerminalShortcutLabel ?? undefined}
+            focusHandle={workspaceTerminalFocusRef}
+          />
+        );
+      }
+      if (!activeProject || !activeWorkspaceRoot) return null;
+      return (
+        <Suspense fallback={null}>
+          <FilePreviewPanel
+            environmentId={activeProject.environmentId}
+            cwd={activeWorkspaceRoot}
+            projectName={activeProject.title}
+            threadRef={activeThreadRef}
+            composerDraftTarget={composerDraftTarget}
+            keybindings={keybindings}
+            availableEditors={availableEditors}
+            relativePath={surface.relativePath}
+            revealLine={null}
+            revealRequestId={0}
+            onOpenFile={openFileSurface}
+            onPendingChange={handleFilePendingChange}
+          />
+        </Suspense>
+      );
+    },
+    [
+      activeProject,
+      activeTerminalLaunchContext,
+      activeThreadRef,
+      activeWorkspaceRoot,
+      activatePanelTerminal,
+      addTerminalContextToDraft,
+      addTerminalSurface,
+      availableEditors,
+      closePanelTerminal,
+      closeTerminalShortcutLabel,
+      composerDraftTarget,
+      configuredPreviewUrls,
+      handleFilePendingChange,
+      keybindings,
+      newTerminalShortcutLabel,
+      onSend,
+      openFileSurface,
+      splitPanelTerminal,
+      splitPanelTerminalVertical,
+      splitTerminalShortcutLabel,
+      splitTerminalVerticalShortcutLabel,
+      terminalFocusRequestId,
+    ],
+  );
+  const focusWorkspaceSurface = useCallback(
+    (surface: WorkspaceSurfaceRef, target: HTMLElement) => {
+      if (surface.kind === "agent") {
+        composerRef.current?.focusAtEnd();
+        return;
+      }
+      if (surface.kind === "browser" && surface.tabId) {
+        return window.desktopBridge?.preview?.focusTab(surface.tabId);
+      }
+      if (surface.kind === "terminal" && target.dataset.workspacePane) {
+        workspaceTerminalFocusRef.current?.();
+        return;
+      }
+      target.focus({ preventScroll: true });
+    },
+    [composerRef],
+  );
+
   const workspaceFileDropHandlers = makeWorkspaceFileDropHandlers({
     setDragActive: setIsWorkspaceFileDragActive,
     addFiles: (files) => composerRef.current?.addDroppedFiles(files),
@@ -6314,14 +6671,15 @@ function ChatViewContent(props: ChatViewProps) {
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
-      {rightPanelOpen && !shouldUseRightPanelSheet ? panelLayoutControls : null}
-      <div
-        className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
-          rightPanelMaximized ? "w-0 flex-none" : "flex-1",
-        )}
-        data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
-      >
+      {!workspaceMode && rightPanelOpen && !shouldUseRightPanelSheet ? panelLayoutControls : null}
+      <WorkspaceAgentHost store={workspaceStore}>
+        <div
+          className={cn(
+            "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+            !workspaceMode && rightPanelMaximized ? "w-0 flex-none" : "flex-1",
+          )}
+          data-chat-column-maximized-away={!workspaceMode && rightPanelMaximized ? "true" : "false"}
+        >
         {/* Top bar */}
         <WorkspacePageHeader
           data-chat-header
@@ -6350,7 +6708,7 @@ function ChatViewContent(props: ChatViewProps) {
             }
             keybindings={keybindings}
             availableEditors={availableEditors}
-            rightPanelOpen={rightPanelOpen}
+            rightPanelOpen={rightPanelOpen && !workspaceMode}
             gitCwd={gitCwd}
             onNewThreadInProject={handleNewThreadInActiveProject}
             onRunProjectScript={runProjectScript}
@@ -6709,7 +7067,11 @@ function ChatViewContent(props: ChatViewProps) {
             key={mountedThreadKey}
             threadRef={mountedThreadRef}
             threadId={mountedThreadRef.threadId}
-            visible={mountedThreadKey === activeThreadKey && terminalUiState.terminalOpen}
+            visible={
+              !workspaceMode &&
+              mountedThreadKey === activeThreadKey &&
+              terminalUiState.terminalOpen
+            }
             launchContext={
               mountedThreadKey === activeThreadKey ? (activeTerminalLaunchContext ?? null) : null
             }
@@ -6722,9 +7084,17 @@ function ChatViewContent(props: ChatViewProps) {
             onAddTerminalContext={addTerminalContextToDraft}
           />
         ))}
-      </div>
+        </div>
+      </WorkspaceAgentHost>
 
-      {!shouldUseRightPanelSheet && rightPanelOpen && activeThreadRef ? (
+      <WorkspaceCanvas
+        store={workspaceStore}
+        focusRegistry={workspaceFocusRegistry}
+        renderSurface={renderWorkspaceSurface}
+        focusSurface={focusWorkspaceSurface}
+      />
+
+      {!workspaceMode && !shouldUseRightPanelSheet && rightPanelOpen && activeThreadRef ? (
         <RightPanelTabs
           mode="inline"
           maximized={rightPanelMaximized}
@@ -6759,7 +7129,7 @@ function ChatViewContent(props: ChatViewProps) {
           {rightPanelContent}
         </RightPanelTabs>
       ) : null}
-      {shouldUseRightPanelSheet && rightPanelOpen && activeThreadRef ? (
+      {!workspaceMode && shouldUseRightPanelSheet && rightPanelOpen && activeThreadRef ? (
         <RightPanelSheet open onClose={closePreviewPanel}>
           <RightPanelTabs
             mode="sheet"

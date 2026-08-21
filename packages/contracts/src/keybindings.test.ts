@@ -96,6 +96,12 @@ it.effect("parses keybinding rules", () =>
     });
     assert.strictEqual(parsedModelPickerToggle.command, "modelPicker.toggle");
 
+    const parsedWorkspaceToggle = yield* decode(KeybindingRule, {
+      key: "mod+alt+w",
+      command: "workspace.toggle",
+    });
+    assert.strictEqual(parsedWorkspaceToggle.command, "workspace.toggle");
+
     const parsedModelPickerJump = yield* decode(KeybindingRule, {
       key: "mod+1",
       command: "modelPicker.jump.1",
