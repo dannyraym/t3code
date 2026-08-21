@@ -8,6 +8,8 @@ export interface ThreadPaneGutterProps {
   readonly controller: ThreadPaneResizeController;
   readonly onCommit: (splitId: ThreadSplitId, ratio: number) => void;
   readonly onResizeDirection: (direction: ThreadPaneDirection) => void;
+  readonly onPreview?: (splitId: ThreadSplitId, ratio: number) => void;
+  readonly onPreviewEnd?: () => void;
 }
 
 const coordinate = (axis: ThreadPaneGutter["axis"], event: { clientX: number; clientY: number }) =>
@@ -48,6 +50,8 @@ export function ThreadPaneGutterView(props: ThreadPaneGutterProps) {
           split: gutter,
           coordinatePx: coordinate(gutter.axis, event),
           commit: props.onCommit,
+          ...(props.onPreview ? { preview: props.onPreview } : {}),
+          ...(props.onPreviewEnd ? { restorePreview: props.onPreviewEnd } : {}),
         });
       }}
       onPointerMove={(event) => controller.move(event.pointerId, coordinate(gutter.axis, event))}

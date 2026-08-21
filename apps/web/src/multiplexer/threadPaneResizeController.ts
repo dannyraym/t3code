@@ -8,6 +8,8 @@ export interface ThreadPaneResizeController {
     readonly split: ThreadPaneGutter;
     readonly coordinatePx: number;
     readonly commit: (splitId: ThreadSplitId, ratio: number) => void;
+    readonly preview?: (splitId: ThreadSplitId, ratio: number) => void;
+    readonly restorePreview?: () => void;
   }) => void;
   readonly move: (pointerId: number, coordinatePx: number) => void;
   readonly end: (pointerId: number) => void;
@@ -20,6 +22,8 @@ interface ResizeSession {
   readonly split: ThreadPaneGutter;
   readonly startCoordinatePx: number;
   readonly commit: (splitId: ThreadSplitId, ratio: number) => void;
+  readonly preview: ((splitId: ThreadSplitId, ratio: number) => void) | null;
+  readonly restorePreview: (() => void) | null;
   pendingCoordinatePx: number;
   ratio: number;
   frame: number | null;
@@ -44,6 +48,7 @@ export function createThreadPaneResizeController(input?: {
   let session: ResizeSession | null = null;
   const clearPreview = (active: ResizeSession) => {
     nodes.get(active.split.splitId)?.style.removeProperty("--thread-pane-resize-offset");
+    active.restorePreview?.();
   };
   const flush = (active: ResizeSession) => {
     const size = active.split.spanPx;
@@ -57,6 +62,7 @@ export function createThreadPaneResizeController(input?: {
     nodes
       .get(active.split.splitId)
       ?.style.setProperty("--thread-pane-resize-offset", `${offsetPx}px`);
+    active.preview?.(active.split.splitId, active.ratio);
     active.frame = null;
   };
   const stopFrame = (active: ResizeSession) => {
@@ -81,6 +87,8 @@ export function createThreadPaneResizeController(input?: {
         pendingCoordinatePx: beginInput.coordinatePx,
         ratio: beginInput.split.ratio,
         commit: beginInput.commit,
+        preview: beginInput.preview ?? null,
+        restorePreview: beginInput.restorePreview ?? null,
         frame: null,
       };
     },

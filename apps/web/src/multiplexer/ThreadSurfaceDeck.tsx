@@ -9,6 +9,7 @@ import type {
   ThreadSurfaceDescriptor,
 } from "./threadPaneDocument";
 import type { PaneTransitionPresenter } from "./paneTransitionPresenter";
+import { applyThreadPaneOperation } from "./threadPaneLayoutTransform";
 import type { ThreadPresenterRegistry } from "./threadPresenterRegistry";
 import type { ThreadPresenterLease } from "./threadPresenterRegistry";
 import { recordThreadPresenterMount } from "./threadMultiplexerDiagnostics";
@@ -139,7 +140,20 @@ const ThreadSurfaceHost = memo(function ThreadSurfaceHost({
 });
 
 export function ThreadSurfaceDeck(props: ThreadSurfaceDeckProps) {
+  const deckRef = useRef<HTMLDivElement>(null);
   const wheelRef = useRef({ delta: 0, frame: 0 });
+  const writeSceneGeometry = (scene: ThreadPaneScene) => {
+    const deck = deckRef.current;
+    if (!deck) return;
+    for (const item of scene.items) {
+      const node = deck.querySelector<HTMLElement>(`[data-thread-pane="${item.paneId}"]`);
+      if (!node) continue;
+      node.style.left = `${item.rect.x}px`;
+      node.style.top = `${item.rect.y}px`;
+      node.style.width = `${item.rect.width}px`;
+      node.style.height = `${item.rect.height}px`;
+    }
+  };
   useEffect(
     () => () => {
       if (wheelRef.current.frame) cancelAnimationFrame(wheelRef.current.frame);
@@ -148,6 +162,7 @@ export function ThreadSurfaceDeck(props: ThreadSurfaceDeckProps) {
   );
   return (
     <div
+      ref={deckRef}
       className="absolute inset-0 overflow-hidden"
       data-thread-multiplexer-deck
       onWheel={(event) => {
@@ -191,6 +206,15 @@ export function ThreadSurfaceDeck(props: ThreadSurfaceDeckProps) {
           controller={props.resizeController}
           onCommit={props.onRatioCommit}
           onResizeDirection={props.onResizeDirection}
+          onPreview={(splitId, ratio) => {
+            const result = applyThreadPaneOperation(
+              props.document,
+              { _tag: "set-ratio", splitId, ratio },
+              props.scene,
+            );
+            if (result.ok) writeSceneGeometry(result.value.transition.after);
+          }}
+          onPreviewEnd={() => writeSceneGeometry(props.scene)}
         />
       ))}
     </div>

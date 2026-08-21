@@ -1,6 +1,7 @@
 import type { ThreadMultiplexerActionOrigin } from "./threadMultiplexerAction";
 import type { ThreadPaneDirection, ThreadPaneId } from "./threadPaneDocument";
 import type { ThreadPaneTransition } from "./threadPaneLayoutTransform";
+import { markThreadPaneMotionInterrupted } from "./threadMultiplexerDiagnostics";
 
 export interface PaneTransitionNodes {
   readonly geometry: HTMLElement;
@@ -39,6 +40,7 @@ export function createPaneTransitionPresenter(input?: {
       : cancelAnimationFrame);
   const reducedMotion = input?.reducedMotion ?? defaultReducedMotion;
   let pendingFrame: number | null = null;
+  let pendingPaneIds: ReadonlyArray<ThreadPaneId> = [];
 
   const cancelGeometry = () => {
     for (const animation of geometryAnimations.values()) animation.cancel();
@@ -72,22 +74,32 @@ export function createPaneTransitionPresenter(input?: {
       }
     },
     present: (transition) => {
-      if (pendingFrame !== null) cancelFrame(pendingFrame);
+      if (pendingFrame !== null) {
+        cancelFrame(pendingFrame);
+        for (const paneId of pendingPaneIds) markThreadPaneMotionInterrupted(paneId);
+      }
+      pendingPaneIds = transition.retainedPaneIds;
       const starts = new Map<ThreadPaneId, DOMRect>();
       for (const paneId of transition.retainedPaneIds) {
         const node = nodes.get(paneId)?.geometry;
         if (!node) continue;
         starts.set(paneId, node.getBoundingClientRect());
-        geometryAnimations.get(paneId)?.cancel();
+        const animation = geometryAnimations.get(paneId);
+        if (animation) {
+          markThreadPaneMotionInterrupted(paneId);
+          animation.cancel();
+        }
         geometryAnimations.delete(paneId);
       }
       if (reducedMotion()) {
         cancelGeometry();
         pendingFrame = null;
+        pendingPaneIds = [];
         return;
       }
       pendingFrame = requestFrame(() => {
         pendingFrame = null;
+        pendingPaneIds = [];
         for (const paneId of transition.retainedPaneIds) {
           const node = nodes.get(paneId)?.geometry;
           const start = starts.get(paneId);
@@ -150,6 +162,7 @@ export function createPaneTransitionPresenter(input?: {
     dispose: () => {
       if (pendingFrame !== null) cancelFrame(pendingFrame);
       pendingFrame = null;
+      pendingPaneIds = [];
       cancelGeometry();
       for (const animation of feedbackAnimations.values()) animation.cancel();
       feedbackAnimations.clear();

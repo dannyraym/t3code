@@ -130,6 +130,17 @@ export function recordThreadPaneMotion(sample: ThreadMotionSample): void {
   appendBounded(motionSamples, sample, MAX_FOCUS_SAMPLES);
 }
 
+export function markThreadPaneMotionInterrupted(paneId: ThreadPaneId): void {
+  for (let index = motionSamples.length - 1; index >= 0; index -= 1) {
+    const sample = motionSamples[index];
+    if (!sample || sample.paneId !== paneId || sample.kind !== "flip" || sample.interrupted) {
+      continue;
+    }
+    Object.assign(sample, { interrupted: true });
+    return;
+  }
+}
+
 export function recordThreadPaneFocusApplied(
   envelope: ThreadMultiplexerActionEnvelope,
   paneId: ThreadPaneId,
