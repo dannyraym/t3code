@@ -78,6 +78,7 @@ minimumReleaseAgeExclude:
   - "@legendapp/list@3.3.5"
 
 overrides:
+  "@anthropic-ai/claude-agent-sdk": 0.3.170
   "@clerk/backend": "catalog:"
   "@clerk/clerk-js": "catalog:"
   "@clerk/clerk-js>@base-org/account": "-"
@@ -101,11 +102,15 @@ overrides:
   "@effect/vitest>vitest": "-"
   "@expo/metro-config": 56.0.14
   "@pierre/diffs>@shikijs/transformers": ^4.2.0
+  "@pierre/diffs>@pierre/theme": 1.0.3
+  "@pierre/diffs>@pierre/theming": 0.0.1
   "@types/node": "catalog:"
+  chokidar: 5.0.0
   effect: "catalog:"
   expo-modules-jsi: 56.0.10
   "expo-sharing>@expo/config-plugins": 56.0.9
   "expo-sharing>@expo/config-types": 56.0.6
+  semver: 7.8.5
   vite: "catalog:"
   yaml: "catalog:"
 
